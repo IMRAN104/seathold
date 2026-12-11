@@ -85,47 +85,96 @@ public sealed partial class DynamoDbSeatStore
 
     public async Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default)
     {
-        // Deleting the hold row first, on the condition that it is still
-        // active, is what makes release and confirm mutually exclusive: the
-        // confirm transaction carries the same condition on the same row.
-        Dictionary<string, AttributeValue>? deleted;
-        try
+        if (await GetAsync(HoldKey(holdId), ct) is not { } holdItem)
         {
-            // A confirm transaction in flight on the row makes the delete fail
-            // with a conflict rather than a condition, so wait it out.
-            deleted = await Conflicts.RetryAsync<Dictionary<string, AttributeValue>?>(async () => (await _db.DeleteItemAsync(new DeleteItemRequest
+            return ReleaseOutcome.HoldNotFound;
+        }
+        var hold = ToHold(holdItem);
+        if (hold.State == HoldState.Confirmed)
+        {
+            return ReleaseOutcome.AlreadySold;
+        }
+
+        // One transaction deletes the hold row and frees its seats, so a
+        // release either lands whole or leaves the hold in place for a retry.
+        // The hold row carries the same ACTIVE condition as confirm, which is
+        // what makes release and confirm mutually exclusive.
+        var seats = hold.SeatIds.ToList();
+        Exception? lastConflict = null;
+        for (var attempt = 1; attempt <= ConfirmAttempts; attempt++)
+        {
+            try
+            {
+                await _db.TransactWriteItemsAsync(ReleaseTransaction(hold, seats), ct);
+                return ReleaseOutcome.Released;
+            }
+            catch (TransactionCanceledException cancelled) when (Conflicts.HasConditionFailure(cancelled))
+            {
+                var reasons = cancelled.CancellationReasons;
+                if (reasons[0].Code == "ConditionalCheckFailed")
+                {
+                    // A confirm or another release got to the hold row first.
+                    return await GetAsync(HoldKey(holdId), ct) is { } item && ToHold(item).State == HoldState.Confirmed
+                        ? ReleaseOutcome.AlreadySold
+                        : ReleaseOutcome.HoldNotFound;
+                }
+
+                // These seats are no longer ours: the hold lapsed and the
+                // sweeper or another buyer took them. Leave them alone.
+                var gone = seats.Where((_, i) => reasons[i + 1].Code == "ConditionalCheckFailed").ToHashSet();
+                seats.RemoveAll(gone.Contains);
+            }
+            catch (Exception ex) when (Conflicts.IsConflict(ex))
+            {
+                lastConflict = ex;
+                await Conflicts.BackoffAsync(attempt, ct);
+            }
+        }
+
+        // Nothing was written, so the hold is still there to release again.
+        throw new SeatStoreBusyException($"hold {holdId} is still contended, try the release again", lastConflict);
+    }
+
+    private TransactWriteItemsRequest ReleaseTransaction(Hold hold, IReadOnlyList<string> seatIds)
+    {
+        var items = new List<TransactWriteItem>
+        {
+            new()
+            {
+                Delete = new Delete
+                {
+                    TableName = _table,
+                    Key = HoldKey(hold.HoldId),
+                    ConditionExpression = "#state = :active",
+                    ExpressionAttributeNames = new() { ["#state"] = "state" },
+                    ExpressionAttributeValues = new() { [":active"] = S(Active) },
+                },
+            },
+        };
+
+        var seatValues = new Dictionary<string, AttributeValue>
+        {
+            [":available"] = S(Available),
+            [":held"] = S(Held),
+            [":hold"] = S(hold.HoldId),
+            [":one"] = N(1),
+        };
+        items.AddRange(seatIds.Select(seatId => new TransactWriteItem
+        {
+            Update = new Update
             {
                 TableName = _table,
-                Key = HoldKey(holdId),
-                ConditionExpression = "#state = :active",
-                ExpressionAttributeNames = new() { ["#state"] = "state" },
-                ExpressionAttributeValues = new() { [":active"] = S(Active) },
-                ReturnValues = ReturnValue.ALL_OLD,
-                ReturnValuesOnConditionCheckFailure = ReturnValuesOnConditionCheckFailure.ALL_OLD,
-            }, ct)).Attributes, whenStillConflicting: () => null, ct);
-        }
-        catch (ConditionalCheckFailedException lost)
-        {
-            return lost.Item is { Count: > 0 } ? ReleaseOutcome.AlreadySold : ReleaseOutcome.HoldNotFound;
-        }
+                Key = SeatKey(hold.EventId, seatId),
+                UpdateExpression = FreeUpdate,
+                ConditionExpression = "holdId = :hold AND #status = :held",
+                ExpressionAttributeNames = SeatNames,
+                ExpressionAttributeValues = seatValues,
+            },
+        }));
 
-        if (deleted is null)
-        {
-            return await GetAsync(HoldKey(holdId), ct) switch
-            {
-                null => ReleaseOutcome.HoldNotFound,
-                var item when ToHold(item).State == HoldState.Confirmed => ReleaseOutcome.AlreadySold,
-                _ => throw new SeatStoreBusyException($"hold {holdId} is still contended, try the release again"),
-            };
-        }
-
-        var hold = ToHold(deleted);
-        foreach (var seatId in hold.SeatIds)
-        {
-            // If this fails halfway the remaining seats simply lapse at expiry.
-            await FreeSeatAsync(SeatKey(hold.EventId, seatId), holdId, null, null, ct);
-        }
-        return ReleaseOutcome.Released;
+        // A fresh token per attempt, since the seat list can shrink between
+        // attempts. It keeps the SDK's own retries of one attempt safe.
+        return new TransactWriteItemsRequest { TransactItems = items, ClientRequestToken = Guid.NewGuid().ToString("N") };
     }
 
     private TransactWriteItemsRequest SellTransaction(Hold hold, Order order, DateTimeOffset now)
