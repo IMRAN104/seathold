@@ -129,6 +129,48 @@ public abstract partial class SeatStoreContract
         Assert.All(await Store.GetSeatMapAsync(eventId), s => Assert.Equal(SeatStatus.Sold, s.Status));
     }
 
+    [Fact]
+    public async Task Release_racing_confirm_has_exactly_one_winner()
+    {
+        var eventId = await SeedAsync(2, 10);
+
+        foreach (var pair in SeatIds.Grid(2, 10).Chunk(2))
+        {
+            var hold = await HoldAsync(eventId, pair);
+            var results = await RaceAsync(2, async who => who == 0
+                ? (object)await Store.ConfirmAsync(hold.HoldId, NewKey())
+                : await Store.ReleaseAsync(hold.HoldId));
+            var confirm = ((ConfirmResult)results[0]).Outcome;
+            var release = (ReleaseOutcome)results[1];
+
+            var seats = (await Store.GetSeatMapAsync(eventId)).Where(s => pair.Contains(s.SeatId)).ToList();
+            if (confirm == ConfirmOutcome.Confirmed)
+            {
+                Assert.Equal(ReleaseOutcome.AlreadySold, release);
+                Assert.All(seats, s => Assert.Equal(SeatStatus.Sold, s.Status));
+            }
+            else
+            {
+                Assert.Equal(ConfirmOutcome.HoldNotFound, confirm);
+                Assert.Equal(ReleaseOutcome.Released, release);
+                Assert.All(seats, s => Assert.Equal(SeatStatus.Available, s.Status));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Confirms_under_different_keys_sell_a_hold_once()
+    {
+        var eventId = await SeedAsync(1, 3);
+        var hold = await HoldAsync(eventId, "A-1", "A-2", "A-3");
+
+        var results = await RaceAsync(20, async _ => await Store.ConfirmAsync(hold.HoldId, NewKey()));
+
+        Assert.Single(results, r => r.Outcome == ConfirmOutcome.Confirmed);
+        Assert.All(results.Where(r => r.Outcome != ConfirmOutcome.Confirmed),
+            r => Assert.Equal(ConfirmOutcome.ConfirmedWithOtherKey, r.Outcome));
+    }
+
     /// <summary>
     /// Starts every buyer, waits until all of them are parked on the same
     /// gate, then opens it so they hit the store together.

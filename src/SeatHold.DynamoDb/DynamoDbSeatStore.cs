@@ -144,6 +144,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
                     [":held"] = S(Held),
                     [":now"] = Millis(now),
                 },
+                ConsistentRead = true,
                 ExclusiveStartKey = start,
             }, ct);
 
@@ -205,8 +206,16 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         catch
         {
             // Without its hold record nobody can confirm the seat, so hand it
-            // back now rather than leaving it dead for five minutes.
-            await FreeSeatAsync(SeatKey(hold.EventId, seatId), hold.HoldId, null, null, CancellationToken.None);
+            // back now rather than leaving it dead for five minutes. If that
+            // fails too the seat lapses at expiry; the first error is the one
+            // worth reporting.
+            try
+            {
+                await FreeSeatAsync(SeatKey(hold.EventId, seatId), hold.HoldId, null, null, CancellationToken.None);
+            }
+            catch (Exception)
+            {
+            }
             throw;
         }
         return HoldResult.Won(hold);

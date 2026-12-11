@@ -9,11 +9,25 @@ public static class Endpoints
 
     public static void MapSeatHold(this WebApplication app)
     {
-        app.MapPut("/events/{eventId}", CreateEvent);
-        app.MapPost("/events/{eventId}/holds", PlaceHold);
-        app.MapPost("/holds/{holdId}/confirm", Confirm);
-        app.MapDelete("/holds/{holdId}", Release);
-        app.MapGet("/events/{eventId}/seats", SeatMap);
+        var api = app.MapGroup("").AddEndpointFilter(async (context, next) =>
+        {
+            try
+            {
+                return await next(context);
+            }
+            catch (SeatStoreBusyException)
+            {
+                // Nothing was written, so a retry is safe.
+                context.HttpContext.Response.Headers.RetryAfter = "1";
+                return Error(503, "busy", "these seats are in the middle of other writes, try again");
+            }
+        });
+
+        api.MapPut("/events/{eventId}", CreateEvent);
+        api.MapPost("/events/{eventId}/holds", PlaceHold);
+        api.MapPost("/holds/{holdId}/confirm", Confirm);
+        api.MapDelete("/holds/{holdId}", Release);
+        api.MapGet("/events/{eventId}/seats", SeatMap);
     }
 
     // Setup endpoint: seeds an event's seating grid.

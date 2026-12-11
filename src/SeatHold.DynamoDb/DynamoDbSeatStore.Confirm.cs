@@ -19,6 +19,7 @@ public sealed partial class DynamoDbSeatStore
         }
 
         var lostCondition = false;
+        Exception? lastConflict = null;
         for (var attempt = 1; ; attempt++)
         {
             if (await GetAsync(OrderKey(idempotencyKey), ct) is { } orderItem)
@@ -53,6 +54,11 @@ public sealed partial class DynamoDbSeatStore
             {
                 return ConfirmResult.Failed(ConfirmOutcome.HoldExpired);
             }
+            if (attempt > ConfirmAttempts)
+            {
+                // Out of tries, and the reads above found no winner to report.
+                throw new SeatStoreBusyException($"hold {holdId} is still contended, try the confirm again", lastConflict);
+            }
 
             var order = new Order(Guid.NewGuid().ToString("N"), idempotencyKey, holdId, hold.EventId, hold.SeatIds, now);
             try
@@ -64,9 +70,15 @@ public sealed partial class DynamoDbSeatStore
             {
                 lostCondition = true;
             }
-            catch (Exception ex) when (Conflicts.IsConflict(ex) && attempt < ConfirmAttempts)
+            catch (Exception ex) when (Conflicts.IsConflict(ex))
             {
-                await Conflicts.BackoffAsync(attempt, ct);
+                // On the last attempt skip the wait: one more pass of the reads
+                // above picks up a parallel retry that won in the meantime.
+                lastConflict = ex;
+                if (attempt < ConfirmAttempts)
+                {
+                    await Conflicts.BackoffAsync(attempt, ct);
+                }
             }
         }
     }
@@ -76,10 +88,12 @@ public sealed partial class DynamoDbSeatStore
         // Deleting the hold row first, on the condition that it is still
         // active, is what makes release and confirm mutually exclusive: the
         // confirm transaction carries the same condition on the same row.
-        Dictionary<string, AttributeValue> deleted;
+        Dictionary<string, AttributeValue>? deleted;
         try
         {
-            var response = await _db.DeleteItemAsync(new DeleteItemRequest
+            // A confirm transaction in flight on the row makes the delete fail
+            // with a conflict rather than a condition, so wait it out.
+            deleted = await Conflicts.RetryAsync<Dictionary<string, AttributeValue>?>(async () => (await _db.DeleteItemAsync(new DeleteItemRequest
             {
                 TableName = _table,
                 Key = HoldKey(holdId),
@@ -88,12 +102,21 @@ public sealed partial class DynamoDbSeatStore
                 ExpressionAttributeValues = new() { [":active"] = S(Active) },
                 ReturnValues = ReturnValue.ALL_OLD,
                 ReturnValuesOnConditionCheckFailure = ReturnValuesOnConditionCheckFailure.ALL_OLD,
-            }, ct);
-            deleted = response.Attributes;
+            }, ct)).Attributes, whenStillConflicting: () => null, ct);
         }
         catch (ConditionalCheckFailedException lost)
         {
             return lost.Item is { Count: > 0 } ? ReleaseOutcome.AlreadySold : ReleaseOutcome.HoldNotFound;
+        }
+
+        if (deleted is null)
+        {
+            return await GetAsync(HoldKey(holdId), ct) switch
+            {
+                null => ReleaseOutcome.HoldNotFound,
+                var item when ToHold(item).State == HoldState.Confirmed => ReleaseOutcome.AlreadySold,
+                _ => throw new SeatStoreBusyException($"hold {holdId} is still contended, try the release again"),
+            };
         }
 
         var hold = ToHold(deleted);
