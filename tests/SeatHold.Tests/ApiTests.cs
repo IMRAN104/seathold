@@ -105,6 +105,88 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Hold_on_missing_seats_is_404_naming_them()
+    {
+        await SeedAsync("gig");
+
+        var response = await _http.PostAsJsonAsync("/events/gig/holds", new { seats = new[] { "A-1", "Z-9" } });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("unknown_seats", body.GetProperty("error").GetString());
+        Assert.Equal("Z-9", body.GetProperty("seats")[0].GetString());
+    }
+
+    [Fact]
+    public async Task Seat_map_of_an_unknown_event_is_404_and_a_bad_id_is_400()
+    {
+        var missing = await _http.GetAsync("/events/nobody/seats");
+        var bad = await _http.GetAsync("/events/no%20spaces/seats");
+
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("event_not_found", await ErrorAsync(missing));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Equal("bad_event_id", await ErrorAsync(bad));
+    }
+
+    [Fact]
+    public async Task Key_reuse_and_second_keys_are_409()
+    {
+        await SeedAsync("gig");
+        var one = (await HoldAsync("gig", "A-1")).GetProperty("holdId").GetString()!;
+        var two = (await HoldAsync("gig", "A-2")).GetProperty("holdId").GetString()!;
+        await ConfirmAsync(one, "pay-1");
+
+        var reused = await ConfirmAsync(two, "pay-1");
+        var otherKey = await ConfirmAsync(one, "pay-2");
+
+        Assert.Equal(HttpStatusCode.Conflict, reused.StatusCode);
+        Assert.Equal("key_reused", await ErrorAsync(reused));
+        Assert.Equal(HttpStatusCode.Conflict, otherKey.StatusCode);
+        Assert.Equal("already_confirmed", await ErrorAsync(otherKey));
+    }
+
+    [Fact]
+    public async Task Releasing_a_sold_hold_is_409()
+    {
+        await SeedAsync("gig");
+        var holdId = (await HoldAsync("gig", "A-1")).GetProperty("holdId").GetString()!;
+        await ConfirmAsync(holdId, "pay-1");
+
+        var response = await _http.DeleteAsync($"/holds/{holdId}");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("already_sold", await ErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task More_than_ten_seats_is_400()
+    {
+        await SeedAsync("gig");
+
+        var response = await _http.PostAsJsonAsync("/events/gig/holds", new { seats = Core.SeatIds.Grid(1, 11) });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("bad_seats", await ErrorAsync(response));
+    }
+
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(53, 5)]
+    [InlineData(3, 0)]
+    [InlineData(3, 201)]
+    public async Task Seeding_outside_the_layout_bounds_is_400(int rows, int seatsPerRow)
+    {
+        var response = await _http.PutAsJsonAsync("/events/gig", new { rows, seatsPerRow });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("bad_layout", await ErrorAsync(response));
+    }
+
+    private static async Task<string?> ErrorAsync(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString();
+
     private async Task SeedAsync(string eventId) =>
         (await _http.PutAsJsonAsync($"/events/{eventId}", new { rows = 3, seatsPerRow = 5 })).EnsureSuccessStatusCode();
 

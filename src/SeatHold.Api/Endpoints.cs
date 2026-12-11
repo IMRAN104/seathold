@@ -35,7 +35,7 @@ public static class Endpoints
     {
         if (!SeatIds.IsValidEventId(eventId))
         {
-            return Error(400, "bad_event_id", "event ids are letters, digits, dash and underscore, up to 64");
+            return BadEventId();
         }
         if (body.Rows is < 1 or > 52 || body.SeatsPerRow is < 1 or > 200)
         {
@@ -52,7 +52,7 @@ public static class Endpoints
     {
         if (!SeatIds.IsValidEventId(eventId))
         {
-            return Error(400, "bad_event_id", "event ids are letters, digits, dash and underscore, up to 64");
+            return BadEventId();
         }
         if (HoldRequestRules.Problem(body.Seats, options.MaxSeatsPerHold) is { } problem)
         {
@@ -105,6 +105,10 @@ public static class Endpoints
 
     private static async Task<IResult> SeatMap(string eventId, ISeatStore store, CancellationToken ct)
     {
+        if (!SeatIds.IsValidEventId(eventId))
+        {
+            return BadEventId();
+        }
         var seats = await store.GetSeatMapAsync(eventId, ct);
         if (seats.Count == 0)
         {
@@ -123,6 +127,9 @@ public static class Endpoints
 
     private static OrderResponse ToResponse(Order order) =>
         new(order.OrderId, order.HoldId, order.EventId, order.SeatIds, order.ConfirmedAt);
+
+    private static IResult BadEventId() =>
+        Error(400, "bad_event_id", "event ids are letters, digits, dash and underscore, up to 64");
 
     private static IResult Error(int status, string code, string message, IReadOnlyList<string>? seats = null) =>
         Results.Json(new ApiError(code, message, seats), statusCode: status);
