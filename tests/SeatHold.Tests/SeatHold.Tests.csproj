@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SeatHold.Core\SeatHold.Core.csproj" />
     <ProjectReference Include="..\..\src\SeatHold.InMemory\SeatHold.InMemory.csproj" />
+    <ProjectReference Include="..\..\src\SeatHold.DynamoDb\SeatHold.DynamoDb.csproj" />
   </ItemGroup>
 
 </Project>

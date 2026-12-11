@@ -12,7 +12,10 @@ public abstract partial class SeatStoreContract : IAsyncLifetime
 {
     protected static readonly TimeSpan HoldFor = TimeSpan.FromMinutes(5);
 
-    protected FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 6, 1, 18, 0, 0, TimeSpan.Zero));
+    // Start at the real time, in whole seconds. DynamoDB Local really runs TTL
+    // deletes, so a clock set in the past would put the hold rows' ttl in the
+    // past too and they would vanish mid-test.
+    protected FakeTimeProvider Clock { get; } = new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
 
     protected ISeatStore Store { get; private set; } = null!;
 
