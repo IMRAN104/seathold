@@ -1,6 +1,7 @@
 # DynamoDB Local plus the API pointed at it. The API waits for DynamoDB Local
 # to listen, then creates the table. Holds last 45 seconds here: long enough
 # for the demo's first wave and payments, short enough to watch them lapse.
+# Both ports bind to localhost only: the demo API has no authentication.
 #
 #   docker compose up --build
 #   dotnet run --project src/SeatHold.LoadDemo -- --api http://localhost:8080
@@ -10,7 +11,7 @@ services:
     image: amazon/dynamodb-local:latest
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb", "-port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   api:
     build:
@@ -20,7 +21,7 @@ services:
       - dynamodb
     restart: on-failure
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       SeatHold__Store: DynamoDb
       SeatHold__HoldSeconds: "45"
