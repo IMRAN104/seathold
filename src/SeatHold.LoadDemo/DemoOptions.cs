@@ -31,7 +31,6 @@ internal sealed record DemoOptions(Uri? Api, int Buyers, int LateBuyers, int Row
 
 internal static class SeatMapPrinter
 {
-    // . free   h held   # sold
     public static void Print(IReadOnlyList<(string Seat, SeatStatus Status)> map)
     {
         Console.WriteLine();

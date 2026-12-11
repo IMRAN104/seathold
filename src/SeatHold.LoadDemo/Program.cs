@@ -31,37 +31,50 @@ Check(map.All(s => s.Status == SeatStatus.Held), "every seat shows as held after
 // Act 2: 60% pay (and their payment callback fires twice), 10% cancel, 30% vanish.
 var rng = new Random(opts.Seed);
 var shuffled = winners.OrderBy(_ => rng.Next()).ToList();
-var payCount = seatCount * 6 / 10;
-var cancelCount = seatCount / 10;
+var payCount = winners.Count * 6 / 10;
+var cancelCount = winners.Count / 10;
 var payers = shuffled.Take(payCount).ToList();
 var cancellers = shuffled.Skip(payCount).Take(cancelCount).ToList();
 var abandoners = shuffled.Skip(payCount + cancelCount).ToList();
 
 var orders = new ConcurrentDictionary<string, string>();
+var failedConfirms = 0;
 var duplicateOrders = 0;
 await Task.WhenAll(payers.Select(async w =>
 {
     var key = $"pay-{w.HoldId}";
     var both = await Task.WhenAll(box.ConfirmAsync(w.HoldId, key), box.ConfirmAsync(w.HoldId, key));
-    if (both[0] is null || both[0] != both[1])
+    if (both[0] is null || both[1] is null)
+    {
+        Interlocked.Increment(ref failedConfirms);
+    }
+    else if (both[0] != both[1])
     {
         Interlocked.Increment(ref duplicateOrders);
     }
-    orders[w.Seat] = both[0] ?? "";
+    orders[w.Seat] = both[0] ?? both[1] ?? "";
 }));
 await Task.WhenAll(cancellers.Select(w => box.ReleaseAsync(w.HoldId)));
 
 Console.WriteLine($"{payers.Count} buyers paid (each callback sent twice, in parallel), {cancellers.Count} cancelled, {abandoners.Count} walked away");
+Check(failedConfirms == 0, $"{failedConfirms} paying buyers had a callback refused");
 Check(duplicateOrders == 0, $"{duplicateOrders} retried callbacks produced a different order");
 map = await box.SeatMapAsync(eventId);
 SeatMapPrinter.Print(map);
 
 // Act 3: the abandoned holds lapse, nothing runs, the seats are free anyway.
-await box.WaitPastAsync(abandoners.Max(w => w.ExpiresAt));
+if (abandoners.Count > 0)
+{
+    await box.WaitPastAsync(abandoners.Max(w => w.ExpiresAt));
+}
 map = await box.SeatMapAsync(eventId);
 var freeAfterExpiry = map.Count(s => s.Status == SeatStatus.Available);
-Console.WriteLine($"Holds expired. Before any sweep the map shows {freeAfterExpiry} seats available ({cancellers.Count} cancelled + {abandoners.Count} abandoned)");
-Check(freeAfterExpiry == cancellers.Count + abandoners.Count, "abandoned seats are back in the pool");
+var unsoldBefore = seatCount - winners.Count;
+// Over HTTP the API's own sweeper may already have run, so only the
+// in-process run can say nothing has touched the seats yet.
+Console.WriteLine($"Holds expired. {(opts.Api is null ? "Before any sweep the" : "The")} map shows {freeAfterExpiry} seats available " +
+    $"({cancellers.Count} cancelled + {abandoners.Count} abandoned{(unsoldBefore > 0 ? $" + {unsoldBefore} never held" : "")})");
+Check(freeAfterExpiry == cancellers.Count + abandoners.Count + unsoldBefore, "abandoned seats are back in the pool");
 var swept = await box.SweepAsync();
 if (swept >= 0)
 {
@@ -119,7 +132,7 @@ internal sealed class Wave
         var calls = Attempts + MapReads;
         Console.WriteLine($"{name}: {Buyers} buyers, {Wins.Count} won a seat, {Buyers - Wins.Count} went home empty");
         Console.WriteLine($"  {Attempts} hold attempts, {Taken} lost the race (seat taken), {MapReads} seat map reads");
-        Console.WriteLine($"  {Elapsed.TotalMilliseconds:F0} ms, {calls / Elapsed.TotalSeconds:F0} calls/s");
+        Console.WriteLine($"  {Elapsed.TotalMilliseconds:F0} ms, {calls / Elapsed.TotalSeconds:F0} calls/s (hold attempts plus map reads)");
     }
 
     // Each buyer goes for a random seat. On "taken" they look at the seat map,
@@ -130,10 +143,12 @@ internal sealed class Wave
         long attempts = 0, taken = 0, mapReads = 0;
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var clock = new Stopwatch();
+        var parked = 0;
 
         var tasks = Enumerable.Range(0, buyers).Select(i => Task.Run(async () =>
         {
             var rng = new Random(seed * 100_000 + i);
+            Interlocked.Increment(ref parked);
             await gate.Task;
             if (start.Count == 0)
             {
@@ -159,6 +174,12 @@ internal sealed class Wave
             }
         })).ToArray();
 
+        // Open the gate only once every buyer is waiting at it, so they really
+        // arrive together instead of trickling in as the thread pool grows.
+        while (Volatile.Read(ref parked) < buyers)
+        {
+            await Task.Delay(1);
+        }
         clock.Start();
         gate.SetResult();
         var results = await Task.WhenAll(tasks);
