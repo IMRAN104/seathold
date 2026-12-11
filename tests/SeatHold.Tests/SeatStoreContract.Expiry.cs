@@ -119,4 +119,40 @@ public abstract partial class SeatStoreContract
         Assert.Equal(SeatStatus.Available, map[1].Status);
         Assert.Equal(live.HoldId, map[2].HoldId);
     }
+
+    // The real clock has 100 ns ticks and DynamoDB keeps milliseconds. Start
+    // half a millisecond into a tick so any untruncated time shows up.
+    private static readonly TimeSpan HalfMillisecond = TimeSpan.FromTicks(5_000);
+
+    [Fact]
+    public async Task Sub_millisecond_clock_leaves_no_dead_zone_at_expiry()
+    {
+        var eventId = await SeedAsync(1, 2);
+        Clock.Advance(HalfMillisecond);
+        var hold = await HoldAsync(eventId, "A-1");
+
+        // Same millisecond as the expiry, half a millisecond past the raw
+        // instant: every call has to agree the hold is still live.
+        Clock.Advance(HoldFor);
+        Assert.Equal(SeatStatus.Held, (await SeatAsync(eventId, "A-1")).Status);
+        Assert.Equal(HoldOutcome.SeatsTaken, (await Store.TryHoldAsync(eventId, ["A-1"])).Outcome);
+        Assert.Equal(ConfirmOutcome.Confirmed, (await Store.ConfirmAsync(hold.HoldId, NewKey())).Outcome);
+    }
+
+    [Fact]
+    public async Task Sub_millisecond_clock_still_gives_matching_times_back()
+    {
+        var eventId = await SeedAsync(1, 3);
+        Clock.Advance(HalfMillisecond);
+        var one = await HoldAsync(eventId, "A-1");
+        var many = await HoldAsync(eventId, "A-2", "A-3");
+
+        Assert.Equal(one.ExpiresAt, (await SeatAsync(eventId, "A-1")).HoldExpiresAt);
+        Assert.Equal(many.ExpiresAt, (await SeatAsync(eventId, "A-3")).HoldExpiresAt);
+
+        var key = NewKey();
+        var first = await Store.ConfirmAsync(one.HoldId, key);
+        var retry = await Store.ConfirmAsync(one.HoldId, key);
+        Assert.Equal(first.Order!.ConfirmedAt, retry.Order!.ConfirmedAt);
+    }
 }

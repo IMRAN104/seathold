@@ -97,7 +97,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
     public async Task<IReadOnlyList<Seat>> GetSeatMapAsync(string eventId, CancellationToken ct = default)
     {
-        var now = _clock.GetUtcNow();
+        var now = StoreTime.Now(_clock);
         var seats = new List<Seat>();
         Dictionary<string, AttributeValue>? start = null;
         do
@@ -124,7 +124,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
     public async Task<int> SweepExpiredHoldsAsync(CancellationToken ct = default)
     {
-        var now = _clock.GetUtcNow();
+        var now = StoreTime.Now(_clock);
         var reset = 0;
         Dictionary<string, AttributeValue>? start = null;
 
@@ -163,7 +163,8 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
     private async Task<HoldResult> HoldOneAsync(string eventId, string seatId, CancellationToken ct)
     {
-        var hold = NewHoldFor(eventId, [seatId]);
+        var now = StoreTime.Now(_clock);
+        var hold = NewHoldFor(eventId, [seatId], now);
 
         // One seat needs no transaction: a single conditional UpdateItem is
         // the whole race, at half the write cost of a transaction.
@@ -176,7 +177,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
                 UpdateExpression = ClaimUpdate,
                 ConditionExpression = ClaimCondition,
                 ExpressionAttributeNames = SeatNames,
-                ExpressionAttributeValues = ClaimValues(hold),
+                ExpressionAttributeValues = ClaimValues(hold, now),
                 ReturnValuesOnConditionCheckFailure = ReturnValuesOnConditionCheckFailure.ALL_OLD,
             }, ct);
         }
@@ -213,7 +214,11 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
     private async Task<HoldResult> HoldManyAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct)
     {
-        var hold = NewHoldFor(eventId, seatIds);
+        // One clock read for the whole transaction, so every seat is judged
+        // against the same instant the hold's expiry was computed from.
+        var now = StoreTime.Now(_clock);
+        var hold = NewHoldFor(eventId, seatIds, now);
+        var values = ClaimValues(hold, now);
         var items = seatIds.Select(seatId => new TransactWriteItem
         {
             Update = new Update
@@ -223,7 +228,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
                 UpdateExpression = ClaimUpdate,
                 ConditionExpression = ClaimCondition,
                 ExpressionAttributeNames = SeatNames,
-                ExpressionAttributeValues = ClaimValues(hold),
+                ExpressionAttributeValues = values,
                 ReturnValuesOnConditionCheckFailure = ReturnValuesOnConditionCheckFailure.ALL_OLD,
             },
         }).ToList();
@@ -253,16 +258,16 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         }
     }
 
-    private Hold NewHoldFor(string eventId, IReadOnlyList<string> seatIds) =>
-        new(Hold.NewId(), eventId, seatIds.ToArray(), _clock.GetUtcNow() + _options.HoldDuration);
+    private Hold NewHoldFor(string eventId, IReadOnlyList<string> seatIds, DateTimeOffset now) =>
+        new(Hold.NewId(), eventId, seatIds.ToArray(), StoreTime.ToMillisecond(now + _options.HoldDuration));
 
-    private Dictionary<string, AttributeValue> ClaimValues(Hold hold) => new()
+    private static Dictionary<string, AttributeValue> ClaimValues(Hold hold, DateTimeOffset now) => new()
     {
         [":available"] = S(Available),
         [":held"] = S(Held),
         [":hold"] = S(hold.HoldId),
         [":expires"] = Millis(hold.ExpiresAt),
-        [":now"] = Millis(_clock.GetUtcNow()),
+        [":now"] = Millis(now),
         [":one"] = N(1),
     };
 

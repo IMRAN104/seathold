@@ -60,7 +60,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
         lock (_gate)
         {
-            var now = _clock.GetUtcNow();
+            var now = StoreTime.Now(_clock);
             if (!_events.TryGetValue(eventId, out var seats))
             {
                 return Task.FromResult(HoldResult.Unknown(seatIds));
@@ -78,7 +78,7 @@ public sealed class InMemorySeatStore : ISeatStore
                 return Task.FromResult(HoldResult.Taken(taken));
             }
 
-            var hold = new Hold(Hold.NewId(), eventId, seatIds.ToArray(), now + _options.HoldDuration);
+            var hold = new Hold(Hold.NewId(), eventId, seatIds.ToArray(), StoreTime.ToMillisecond(now + _options.HoldDuration));
             foreach (var id in seatIds)
             {
                 var seat = seats[id];
@@ -100,7 +100,7 @@ public sealed class InMemorySeatStore : ISeatStore
         CheckIdempotencyKey(idempotencyKey);
         lock (_gate)
         {
-            var now = _clock.GetUtcNow();
+            var now = StoreTime.Now(_clock);
 
             if (_ordersByKey.TryGetValue(idempotencyKey, out var existing))
             {
@@ -171,7 +171,7 @@ public sealed class InMemorySeatStore : ISeatStore
     {
         lock (_gate)
         {
-            var now = _clock.GetUtcNow();
+            var now = StoreTime.Now(_clock);
             IReadOnlyList<Seat> map = _events.TryGetValue(eventId, out var seats)
                 ? seats.Values.Select(s => s.AsSeenAt(now)).OrderBy(s => s.SeatId, SeatIds.Order).ToList()
                 : [];
@@ -184,7 +184,7 @@ public sealed class InMemorySeatStore : ISeatStore
         var reset = 0;
         lock (_gate)
         {
-            var now = _clock.GetUtcNow();
+            var now = StoreTime.Now(_clock);
             foreach (var seats in _events.Values)
             {
                 foreach (var seat in seats.Values.Where(s => s.Status == SeatStatus.Held && s.IsClaimableAt(now)).ToList())

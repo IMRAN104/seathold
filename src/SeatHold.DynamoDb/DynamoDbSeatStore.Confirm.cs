@@ -45,7 +45,7 @@ public sealed partial class DynamoDbSeatStore
                 return ConfirmResult.Failed(ConfirmOutcome.ConfirmedWithOtherKey);
             }
 
-            var now = _clock.GetUtcNow();
+            var now = StoreTime.Now(_clock);
             // If the transaction already failed a condition and the re-read
             // above found no order and an unconfirmed hold, then a seat is no
             // longer ours: the hold lapsed and someone else claimed it.
