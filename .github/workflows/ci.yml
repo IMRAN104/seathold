@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports:
+          - 8000:8000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Test (in-memory and DynamoDB Local)
+        run: dotnet test --no-build -c Release
+        env:
+          SEATHOLD_DYNAMODB_URL: http://localhost:8000
+
+      - name: Load demo
+        run: dotnet run --no-build -c Release --project src/SeatHold.LoadDemo
