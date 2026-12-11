@@ -60,6 +60,11 @@ public static partial class SeatIds
 
 public static class HoldRequestRules
 {
+    // Payment providers send keys of all shapes; we only care that they are
+    // short enough to sit in a DynamoDB key comfortably.
+    public static bool IsValidIdempotencyKey(string? key) =>
+        !string.IsNullOrWhiteSpace(key) && key.Length <= 128;
+
     /// <summary>Returns a reason the seat list cannot be held, or null if it is fine.</summary>
     public static string? Problem(IReadOnlyList<string>? seatIds, int maxSeats)
     {
