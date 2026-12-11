@@ -10,7 +10,7 @@ Flash-sale seat reservations on DynamoDB where the database condition is the loc
 
 Ticketing, clinic appointment slots and limited stock drops all break the same two ways.
 
-The first is the double sale. Two buyers load the page, both see seat C-14 as available, both click, and the code does what most code does: read the row, check `status == available`, write `status = held`. Both reads happen before either write, so both buyers get the seat. One of them finds out at the door.
+The first is the double sale. Two buyers load the page, both see seat C-14 as available, both click, and a typical handler reads the row, checks `status == available`, then writes `status = held`. Both reads happen before either write, so both buyers get the seat. One of them finds out at the door.
 
 The second is the stuck cart. A buyer holds four seats and closes the tab. If the release depends on a cleanup job, a timer in some process, or the buyer coming back, those seats can stay locked for the whole sale while real buyers are told it is sold out.
 
@@ -103,7 +103,7 @@ docker compose up --build
 dotnet run --project src/SeatHold.LoadDemo -- --api http://localhost:8080
 ```
 
-Compose starts DynamoDB Local and the API with `SeatHold__Store=DynamoDb`, 45 second holds and table creation on startup. The API waits up to a minute for DynamoDB Local to accept connections before creating the table, so the slower JVM start is not a problem. I have not run compose end to end yet. The numbers below come from the same setup run by hand, the DynamoDB Local jar on port 8000 and the API with these settings:
+Compose starts DynamoDB Local and the API with `SeatHold__Store=DynamoDb`, 45 second holds and table creation on startup. Both ports are published on 127.0.0.1 only, since the API has no authentication. The API waits up to a minute for DynamoDB Local to accept connections before creating the table, so the slower JVM start is not a problem. I have not run compose end to end yet. The numbers below come from the same setup run by hand, the DynamoDB Local jar on port 8000 and the API with these settings:
 
 ```bash
 SeatHold__Store=DynamoDb \
