@@ -48,9 +48,13 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
     public async Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
         CheckEventId(eventId);
-        if (seatIds.FirstOrDefault(s => !SeatIds.IsValid(s)) is { } bad)
+        foreach (var seatId in seatIds)
         {
-            throw new ArgumentException($"'{bad}' is not a seat id", nameof(seatIds));
+            // JSON or a caller can slip a null in despite the annotation.
+            if (seatId is null || !SeatIds.IsValid(seatId))
+            {
+                throw new ArgumentException($"'{seatId}' is not a seat id", nameof(seatIds));
+            }
         }
 
         // BatchWriteItem would be quicker but cannot carry a condition, and

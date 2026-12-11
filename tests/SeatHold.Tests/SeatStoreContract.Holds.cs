@@ -18,6 +18,17 @@ public abstract partial class SeatStoreContract
     }
 
     [Fact]
+    public async Task Bad_seed_list_creates_nothing()
+    {
+        var eventId = "show-" + Guid.NewGuid().ToString("N")[..8];
+
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.CreateSeatsAsync(eventId, ["A-1", "bad"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.CreateSeatsAsync(eventId, ["A-1", null!]));
+
+        Assert.Empty(await Store.GetSeatMapAsync(eventId));
+    }
+
+    [Fact]
     public async Task Seat_map_comes_back_in_row_and_number_order()
     {
         var eventId = await SeedAsync(2, 12);

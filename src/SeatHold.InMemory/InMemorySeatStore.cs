@@ -26,6 +26,16 @@ public sealed class InMemorySeatStore : ISeatStore
     public Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
         CheckEventId(eventId);
+        // Check the whole list first so a bad id leaves nothing half created.
+        foreach (var seatId in seatIds)
+        {
+            // JSON or a caller can slip a null in despite the annotation.
+            if (seatId is null || !SeatIds.IsValid(seatId))
+            {
+                throw new ArgumentException($"'{seatId}' is not a seat id", nameof(seatIds));
+            }
+        }
+
         var created = 0;
         lock (_gate)
         {
@@ -36,10 +46,6 @@ public sealed class InMemorySeatStore : ISeatStore
             }
             foreach (var seatId in seatIds)
             {
-                if (!SeatIds.IsValid(seatId))
-                {
-                    throw new ArgumentException($"'{seatId}' is not a seat id", nameof(seatIds));
-                }
                 if (seats.TryAdd(seatId, new Seat(eventId, seatId, SeatStatus.Available, null, null, 0)))
                 {
                     created++;
