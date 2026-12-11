@@ -15,6 +15,8 @@ public sealed class StoreSettings
 
     public int SweepSeconds { get; set; } = 30;
 
+    public int MaxSeatsPerHold { get; set; } = 10;
+
     public DynamoSettings DynamoDb { get; set; } = new();
 }
 
@@ -36,7 +38,12 @@ public static class StoreSetup
     public static StoreSettings AddSeatStore(this IServiceCollection services, IConfiguration config)
     {
         var settings = config.GetSection("SeatHold").Get<StoreSettings>() ?? new StoreSettings();
-        var options = new SeatHoldOptions { HoldDuration = TimeSpan.FromSeconds(settings.HoldSeconds) };
+        Check(settings);
+        var options = new SeatHoldOptions
+        {
+            HoldDuration = TimeSpan.FromSeconds(settings.HoldSeconds),
+            MaxSeatsPerHold = settings.MaxSeatsPerHold,
+        };
 
         services.AddSingleton(settings);
         services.AddSingleton(options);
@@ -77,6 +84,24 @@ public static class StoreSetup
         app.Logger.LogInformation("Using the {Store} seat store, holds last {Seconds}s", settings.Store, settings.HoldSeconds);
     }
 
+    private static void Check(StoreSettings settings)
+    {
+        if (settings.HoldSeconds < 1)
+        {
+            throw new InvalidOperationException($"SeatHold:HoldSeconds is {settings.HoldSeconds}, it has to be at least 1");
+        }
+        if (settings.SweepSeconds < 1)
+        {
+            throw new InvalidOperationException($"SeatHold:SweepSeconds is {settings.SweepSeconds}, it has to be at least 1");
+        }
+        // A hold transaction carries one item per seat plus the hold row, and
+        // DynamoDB caps a transaction at 100 items.
+        if (settings.MaxSeatsPerHold is < 1 or > 99)
+        {
+            throw new InvalidOperationException($"SeatHold:MaxSeatsPerHold is {settings.MaxSeatsPerHold}, it has to be 1 to 99");
+        }
+    }
+
     private static AmazonDynamoDBClient CreateClient(DynamoSettings settings)
     {
         if (string.IsNullOrEmpty(settings.ServiceUrl))
@@ -84,9 +109,14 @@ public static class StoreSetup
             return new AmazonDynamoDBClient(Amazon.RegionEndpoint.GetBySystemName(settings.Region));
         }
 
-        // DynamoDB Local accepts any credentials, it just needs some.
-        return new AmazonDynamoDBClient(
-            new BasicAWSCredentials("local", "local"),
-            new AmazonDynamoDBConfig { ServiceURL = settings.ServiceUrl, AuthenticationRegion = settings.Region });
+        // DynamoDB Local accepts any credentials, it just needs some. It also
+        // answers heavy transaction contention with a 500 "timed out waiting
+        // for a lock" that real DynamoDB does not send, so give the SDK more
+        // retries than its default 3. The tests use the same client settings.
+        return LocalClient(settings.ServiceUrl, settings.Region);
     }
+
+    public static AmazonDynamoDBClient LocalClient(string serviceUrl, string region) =>
+        new(new BasicAWSCredentials("local", "local"),
+            new AmazonDynamoDBConfig { ServiceURL = serviceUrl, AuthenticationRegion = region, MaxErrorRetry = 10 });
 }

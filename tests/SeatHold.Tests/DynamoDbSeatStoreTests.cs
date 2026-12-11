@@ -1,5 +1,5 @@
 using Amazon.DynamoDBv2;
-using Amazon.Runtime;
+using SeatHold.Api;
 using SeatHold.Core;
 using SeatHold.DynamoDb;
 
@@ -25,13 +25,8 @@ public sealed class DynamoDbSeatStoreTests : SeatStoreContract
 
     protected override async Task<ISeatStore> CreateStoreAsync(TimeProvider clock, SeatHoldOptions options)
     {
-        // DynamoDB Local answers heavy transaction contention with a 500 "timed
-        // out waiting for a lock" that real DynamoDB would not send, so give
-        // the SDK more room to retry. Our transactions carry a client request
-        // token, which keeps those retries idempotent.
-        _client = new AmazonDynamoDBClient(
-            new BasicAWSCredentials("local", "local"),
-            new AmazonDynamoDBConfig { ServiceURL = Url, AuthenticationRegion = "us-east-1", MaxErrorRetry = 10 });
+        // Same client the API builds for DynamoDB Local, extra retries included.
+        _client = StoreSetup.LocalClient(Url!, "us-east-1");
         await TableSetup.EnsureTableAsync(_client, _table);
         return new DynamoDbSeatStore(_client, _table, clock, options);
     }
