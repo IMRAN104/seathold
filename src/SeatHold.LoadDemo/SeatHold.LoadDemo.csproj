@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SeatHold.Core\SeatHold.Core.csproj" />
+    <ProjectReference Include="..\SeatHold.InMemory\SeatHold.InMemory.csproj" />
+  </ItemGroup>
+
+</Project>
