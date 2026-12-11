@@ -1,0 +1,88 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace SeatHold.Core;
+
+/// <summary>Seat ids look like "C-14": a row letter, a dash, a seat number.</summary>
+public static partial class SeatIds
+{
+    [GeneratedRegex(@"^(?<row>[A-Z]{1,2})-(?<num>[1-9][0-9]{0,2})$")]
+    private static partial Regex Pattern();
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,64}$")]
+    private static partial Regex EventPattern();
+
+    public static bool IsValid(string seatId) => Pattern().IsMatch(seatId);
+
+    public static bool IsValidEventId(string eventId) => EventPattern().IsMatch(eventId);
+
+    public static string Make(int rowIndex, int number) => $"{RowName(rowIndex)}-{number}";
+
+    /// <summary>A rectangular hall: rows A, B, C... each with seats 1..seatsPerRow.</summary>
+    public static IReadOnlyList<string> Grid(int rows, int seatsPerRow)
+    {
+        var ids = new List<string>(rows * seatsPerRow);
+        for (var r = 0; r < rows; r++)
+        {
+            for (var n = 1; n <= seatsPerRow; n++)
+            {
+                ids.Add(Make(r, n));
+            }
+        }
+        return ids;
+    }
+
+    public static string RowOf(string seatId) => Pattern().Match(seatId).Groups["row"].Value;
+
+    public static int NumberOf(string seatId) =>
+        int.Parse(Pattern().Match(seatId).Groups["num"].Value, CultureInfo.InvariantCulture);
+
+    // Sort so A-2 comes before A-10, and row Z before row AA.
+    public static IComparer<string> Order { get; } = Comparer<string>.Create((a, b) =>
+    {
+        var ra = RowOf(a);
+        var rb = RowOf(b);
+        var byRow = ra.Length != rb.Length ? ra.Length.CompareTo(rb.Length) : string.CompareOrdinal(ra, rb);
+        return byRow != 0 ? byRow : NumberOf(a).CompareTo(NumberOf(b));
+    });
+
+    private static string RowName(int index)
+    {
+        if (index is < 0 or >= 26 * 27)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), index, "row index has to fit in two letters");
+        }
+        return index < 26
+            ? ((char)('A' + index)).ToString()
+            : $"{(char)('A' + index / 26 - 1)}{(char)('A' + index % 26)}";
+    }
+}
+
+public static class HoldRequestRules
+{
+    /// <summary>Returns a reason the seat list cannot be held, or null if it is fine.</summary>
+    public static string? Problem(IReadOnlyList<string>? seatIds, int maxSeats)
+    {
+        if (seatIds is null || seatIds.Count == 0)
+        {
+            return "ask for at least one seat";
+        }
+        if (seatIds.Count > maxSeats)
+        {
+            return $"at most {maxSeats} seats per hold";
+        }
+        // JSON can hand us nulls inside the list despite the annotation.
+        foreach (var seat in seatIds)
+        {
+            if (seat is null || !SeatIds.IsValid(seat))
+            {
+                return $"'{seat}' is not a seat id, expected something like C-14";
+            }
+        }
+        if (seatIds.Distinct(StringComparer.Ordinal).Count() != seatIds.Count)
+        {
+            return "the same seat is listed twice";
+        }
+        return null;
+    }
+}
