@@ -5,6 +5,19 @@ namespace SeatHold.Tests;
 public abstract partial class SeatStoreContract
 {
     [Fact]
+    public async Task The_largest_allowed_hold_can_be_confirmed()
+    {
+        await UseOptionsAsync(new SeatHoldOptions { HoldDuration = HoldFor, MaxSeatsPerHold = Api.StoreSetup.MaxSeatsLimit });
+        var eventId = await SeedAsync(1, Api.StoreSetup.MaxSeatsLimit);
+        var hold = await HoldAsync(eventId, [.. SeatIds.Grid(1, Api.StoreSetup.MaxSeatsLimit)]);
+
+        var result = await Store.ConfirmAsync(hold.HoldId, NewKey());
+
+        Assert.Equal(ConfirmOutcome.Confirmed, result.Outcome);
+        Assert.All(await Store.GetSeatMapAsync(eventId), s => Assert.Equal(SeatStatus.Sold, s.Status));
+    }
+
+    [Fact]
     public async Task Confirm_sells_the_seats_and_writes_the_order()
     {
         var eventId = await SeedAsync(1, 4);

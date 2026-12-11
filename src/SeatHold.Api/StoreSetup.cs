@@ -35,6 +35,10 @@ public sealed class DynamoSettings
 
 public static class StoreSetup
 {
+    // Confirm writes every seat, the hold row and the order row in one
+    // transaction, and DynamoDB allows 100 items per transaction.
+    public const int MaxSeatsLimit = 98;
+
     public static StoreSettings AddSeatStore(this IServiceCollection services, IConfiguration config)
     {
         var settings = config.GetSection("SeatHold").Get<StoreSettings>() ?? new StoreSettings();
@@ -94,11 +98,10 @@ public static class StoreSetup
         {
             throw new InvalidOperationException($"SeatHold:SweepSeconds is {settings.SweepSeconds}, it has to be at least 1");
         }
-        // A hold transaction carries one item per seat plus the hold row, and
-        // DynamoDB caps a transaction at 100 items.
-        if (settings.MaxSeatsPerHold is < 1 or > 99)
+        if (settings.MaxSeatsPerHold is < 1 or > MaxSeatsLimit)
         {
-            throw new InvalidOperationException($"SeatHold:MaxSeatsPerHold is {settings.MaxSeatsPerHold}, it has to be 1 to 99");
+            throw new InvalidOperationException(
+                $"SeatHold:MaxSeatsPerHold is {settings.MaxSeatsPerHold}, it has to be 1 to {MaxSeatsLimit}");
         }
     }
 

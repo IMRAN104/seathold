@@ -26,6 +26,9 @@ public abstract partial class SeatStoreContract : IAsyncLifetime
         Store = await CreateStoreAsync(Clock, new SeatHoldOptions { HoldDuration = HoldFor });
     }
 
+    protected async Task UseOptionsAsync(SeatHoldOptions options) =>
+        Store = await CreateStoreAsync(Clock, options);
+
     public virtual ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);

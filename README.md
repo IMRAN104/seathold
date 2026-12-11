@@ -119,7 +119,7 @@ The contract tests also run against DynamoDB Local when you point them at it. Wi
 SEATHOLD_DYNAMODB_URL=http://localhost:8000 dotnet test
 ```
 
-Other settings: `SeatHold__SweepSeconds` (default 30) and `SeatHold__MaxSeatsPerHold` (default 10, at most 99). The API refuses to start on a hold or sweep time below one second.
+Other settings: `SeatHold__SweepSeconds` (default 30) and `SeatHold__MaxSeatsPerHold` (default 10, at most 98). The API refuses to start on a hold or sweep time below one second.
 
 ## API
 
@@ -214,7 +214,7 @@ Running the contract against DynamoDB Local found three real problems that the i
 - **The in-memory store enforces the same rules under one lock.** It proves the logic and the invariants and lets the tests and demo run anywhere. DynamoDB Local proves the real conditional writes and transactions. Neither reproduces production throttling, partition limits or multi-AZ latency.
 - **Sweeper uses a Scan.** Fine at demo size. With many events I would add a sparse GSI on `holdExpiresAt` and query only held seats.
 - **Times are whole milliseconds.** DynamoDB stores epoch milliseconds, so both stores truncate the clock to the millisecond before comparing or returning a time. Otherwise a hold could look expired to confirm and still held to the next buyer for up to a millisecond.
-- **Hold size capped at 10 seats.** A hold transaction uses one item per seat plus the hold row and DynamoDB allows 100, so the setting can go up to 99.
+- **Hold size capped at 10 seats.** The confirm transaction uses one item per seat plus the hold row and the order row, and DynamoDB allows 100, so the setting can go up to 98.
 - **`PUT /events/{id}`** is a setup endpoint that seeds an event's seating grid. Buyers never call it.
 
 ### Deliberately cut

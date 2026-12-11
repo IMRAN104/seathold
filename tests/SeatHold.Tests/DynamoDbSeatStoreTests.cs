@@ -26,7 +26,7 @@ public sealed class DynamoDbSeatStoreTests : SeatStoreContract
     protected override async Task<ISeatStore> CreateStoreAsync(TimeProvider clock, SeatHoldOptions options)
     {
         // Same client the API builds for DynamoDB Local, extra retries included.
-        _client = StoreSetup.LocalClient(Url!, "us-east-1");
+        _client ??= StoreSetup.LocalClient(Url!, "us-east-1");
         await TableSetup.EnsureTableAsync(_client, _table);
         return new DynamoDbSeatStore(_client, _table, clock, options);
     }
