@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\SeatHold.Core\SeatHold.Core.csproj" />
+  </ItemGroup>
+
+</Project>

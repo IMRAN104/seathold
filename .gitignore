@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+*.nupkg
+
+# Test results and coverage
+TestResults/
+*.trx
+coverage*.xml
+coverage*.json
+
+# IDE and editor state
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+.DS_Store
+
+# Local tooling (DynamoDB Local jar, JRE) and notes
+.local/
+BRIEF.md
+STATUS.md
