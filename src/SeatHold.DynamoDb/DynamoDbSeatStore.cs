@@ -94,8 +94,8 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
                 ? HoldOneAsync(eventId, seatIds[0], ct)
                 : HoldManyAsync(eventId, seatIds, ct),
             // A seat stuck in someone else's in-flight transaction is, for
-            // this buyer, a seat that was not free.
-            whenStillConflicting: () => HoldResult.Taken(seatIds),
+            // this buyer, a seat that was not free. Name only those seats.
+            whenStillConflicting: conflict => HoldResult.Taken(Conflicts.SeatsIn(conflict, seatIds)),
             ct);
     }
 
@@ -318,7 +318,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
                     ExpressionAttributeValues = values,
                 }, ct);
                 return true;
-            }, whenStillConflicting: () => false, ct);
+            }, whenStillConflicting: _ => false, ct);
         }
         catch (ConditionalCheckFailedException)
         {

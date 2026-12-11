@@ -131,7 +131,7 @@ Other settings: `SeatHold__SweepSeconds` (default 30) and `SeatHold__MaxSeatsPer
 | `DELETE /holds/{id}` | `204`, `404`, or `409 already_sold`. |
 | `GET /events/{id}/seats` | Counts and every seat with its status as of now. `404 event_not_found`. |
 
-Every call answers `400 bad_event_id` for an event id that is not letters, digits, dash and underscore. If the store keeps hitting other in-flight transactions on the same items and gives up, the call answers `503 busy` with `Retry-After: 1`; nothing was written, so retrying is safe.
+Every call answers `400 bad_event_id` for an event id that is not letters, digits, dash and underscore. If the store keeps hitting other in-flight transactions on the same items and gives up, a hold answers `409 seats_taken` naming the contended seats, because a seat inside another buyer's write is not free for this one. Confirm and release answer `503 busy` with `Retry-After: 1` instead; nothing was written, so retrying is safe.
 
 ## Demo walkthrough
 
@@ -209,7 +209,7 @@ Running the contract against DynamoDB Local found three real problems that the i
 - **Conditions over locks.** No application lock, no Redis, no "SELECT then UPDATE". Any number of API instances can serve the same event because the only arbiter is the conditional write.
 - **Single seat uses UpdateItem, several seats use a transaction.** A transaction costs twice the write units, and a single conditional update is already atomic. The cost is two code paths; the contract tests cover both.
 - **The hold row is written after the single-seat update.** If that put fails, the store frees the seat right away rather than leaving it dead for five minutes. If the process dies in between, the seat lapses at expiry like any abandoned hold.
-- **Conflict retries.** A write that touches an item inside someone else's in-flight transaction gets `TransactionConflict`. That is bad timing, not a lost race, so the store retries a few times with jitter. A hold that is still conflicting reports the seat as taken; a confirm or release first re-reads the rows to report a winner that landed meanwhile, and only then gives up with `503 busy`.
+- **Conflict retries.** A write that touches an item inside someone else's in-flight transaction gets `TransactionConflict`. That is bad timing, not a lost race, so the store retries a few times with jitter. A hold that is still conflicting reports the contended seats as taken; a confirm or release first re-reads the rows to report a winner that landed meanwhile, and only then gives up with `503 busy`.
 - **Order keyed by idempotency key.** The key the payment provider sends is the order's identity. That makes "same callback twice" a conditional put that fails, not an extra lookup table.
 - **The in-memory store enforces the same rules under one lock.** It proves the logic and the invariants and lets the tests and demo run anywhere. DynamoDB Local proves the real conditional writes and transactions. Neither reproduces production throttling, partition limits or multi-AZ latency.
 - **Sweeper uses a Scan.** Fine at demo size. With many events I would add a sparse GSI on `holdExpiresAt` and query only held seats.

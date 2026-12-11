@@ -49,18 +49,36 @@ public sealed class DynamoDbSeatStoreTests : SeatStoreContract
         Assert.All(await Store.GetSeatMapAsync(eventId), s => Assert.Equal(SeatStatus.Available, s.Status));
     }
 
+    [Fact]
+    public async Task Hold_that_keeps_conflicting_names_only_the_contended_seat()
+    {
+        var eventId = await SeedAsync(1, 4);
+        using var client = new ConflictingClient(Url!) { ConflictsOn = item => item.Update?.Key["SK"].S == "SEAT#A-2" };
+        var store = new DynamoDbSeatStore(client, _table, Clock, new SeatHoldOptions { HoldDuration = HoldFor });
+
+        var result = await store.TryHoldAsync(eventId, ["A-1", "A-2", "A-3"]);
+
+        Assert.Equal(HoldOutcome.SeatsTaken, result.Outcome);
+        Assert.Equal(["A-2"], result.FailedSeats);
+    }
+
     /// <summary>Answers every transaction with a conflict while Conflict is set.</summary>
     private sealed class ConflictingClient(string url) : AmazonDynamoDBClient(
         new BasicAWSCredentials("local", "local"), new AmazonDynamoDBConfig { ServiceURL = url, AuthenticationRegion = "us-east-1" })
     {
         public bool Conflict { get; set; } = true;
 
+        // Which items the cancellation reasons blame. All of them by default.
+        public Func<TransactWriteItem, bool> ConflictsOn { get; init; } = _ => true;
+
         public override Task<TransactWriteItemsResponse> TransactWriteItemsAsync(
             TransactWriteItemsRequest request, CancellationToken cancellationToken = default) =>
             Conflict
                 ? throw new TransactionCanceledException("conflict")
                 {
-                    CancellationReasons = request.TransactItems.Select(_ => new CancellationReason { Code = "TransactionConflict" }).ToList(),
+                    CancellationReasons = request.TransactItems
+                        .Select(item => new CancellationReason { Code = ConflictsOn(item) ? "TransactionConflict" : "None" })
+                        .ToList(),
                 }
                 : base.TransactWriteItemsAsync(request, cancellationToken);
     }

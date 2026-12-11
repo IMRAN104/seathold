@@ -10,7 +10,7 @@ internal static class Conflicts
 {
     private const int Attempts = 6;
 
-    public static async Task<T> RetryAsync<T>(Func<Task<T>> write, Func<T> whenStillConflicting, CancellationToken ct)
+    public static async Task<T> RetryAsync<T>(Func<Task<T>> write, Func<Exception, T> whenStillConflicting, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -22,7 +22,7 @@ internal static class Conflicts
             {
                 if (attempt == Attempts)
                 {
-                    return whenStillConflicting();
+                    return whenStillConflicting(ex);
                 }
                 // Jitter so a crowd of retries does not collide again in lockstep.
                 await BackoffAsync(attempt, ct);
@@ -32,6 +32,18 @@ internal static class Conflicts
 
     public static Task BackoffAsync(int attempt, CancellationToken ct) =>
         Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 20) * attempt), ct);
+
+    /// <summary>
+    /// The seats a conflict was about. A cancelled transaction says which of
+    /// its items conflicted; anything else is taken to cover every seat.
+    /// </summary>
+    public static IReadOnlyList<string> SeatsIn(Exception conflict, IReadOnlyList<string> seatIds)
+    {
+        var contended = conflict is TransactionCanceledException { CancellationReasons: { } reasons }
+            ? seatIds.Where((_, i) => i < reasons.Count && reasons[i].Code == "TransactionConflict").ToList()
+            : [];
+        return contended.Count > 0 ? contended : seatIds;
+    }
 
     public static bool HasConditionFailure(TransactionCanceledException ex) =>
         ex.CancellationReasons?.Any(r => r.Code == "ConditionalCheckFailed") == true;
