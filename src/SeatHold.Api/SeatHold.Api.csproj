@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\SeatHold.Core\SeatHold.Core.csproj" />
+    <ProjectReference Include="..\SeatHold.InMemory\SeatHold.InMemory.csproj" />
+    <ProjectReference Include="..\SeatHold.DynamoDb\SeatHold.DynamoDb.csproj" />
+  </ItemGroup>
+
+</Project>
