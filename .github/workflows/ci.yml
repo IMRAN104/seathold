@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-latest
 
     services:
+      # The image's default command already runs DynamoDB Local with -inMemory.
       dynamodb:
         image: amazon/dynamodb-local:latest
         ports:
