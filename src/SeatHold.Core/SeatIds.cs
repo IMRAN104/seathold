@@ -32,10 +32,12 @@ public static partial class SeatIds
         return ids;
     }
 
-    public static string RowOf(string seatId) => Pattern().Match(seatId).Groups["row"].Value;
+    // Only called on ids that already passed IsValid, so a plain split is
+    // enough. The seat map sorts with these on every read, so no regex here.
+    public static string RowOf(string seatId) => seatId[..seatId.IndexOf('-')];
 
     public static int NumberOf(string seatId) =>
-        int.Parse(Pattern().Match(seatId).Groups["num"].Value, CultureInfo.InvariantCulture);
+        int.Parse(seatId.AsSpan(seatId.IndexOf('-') + 1), CultureInfo.InvariantCulture);
 
     // Sort so A-2 comes before A-10, and row Z before row AA.
     public static IComparer<string> Order { get; } = Comparer<string>.Create((a, b) =>
