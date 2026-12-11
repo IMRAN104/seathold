@@ -2,7 +2,7 @@
 
 Flash-sale seat reservations on DynamoDB where the database condition is the lock: five minute holds, automatic release, and no seat sold twice.
 
-[![CI](https://github.com/imran-emon/seathold/actions/workflows/ci.yml/badge.svg)](https://github.com/imran-emon/seathold/actions/workflows/ci.yml)
+[![CI](https://github.com/IMRAN104/seathold/actions/workflows/ci.yml/badge.svg)](https://github.com/IMRAN104/seathold/actions/workflows/ci.yml)
 ![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -205,7 +205,7 @@ Running the contract against DynamoDB Local found three real problems that the i
 - **The in-memory store enforces the same rules under one lock.** It proves the logic and the invariants and lets the tests and demo run anywhere. DynamoDB Local proves the real conditional writes and transactions. Neither reproduces production throttling, partition limits or multi-AZ latency.
 - **Sweeper uses a Scan.** Fine at demo size. With many events I would add a sparse GSI on `holdExpiresAt` and query only held seats.
 - **Hold size capped at 10 seats.** DynamoDB transactions take 100 items; nobody needs 99 seats in a flash sale.
-- **`PUT /events/{id}`** is an extra endpoint beyond the four buyer-facing ones, so the demo and compose have a way to create seats.
+- **`PUT /events/{id}`** is a setup endpoint that seeds an event's seating grid. Buyers never call it.
 
 ### Deliberately cut
 

@@ -20,7 +20,5 @@ coverage*.json
 *.swp
 .DS_Store
 
-# Local tooling (DynamoDB Local jar, JRE) and notes
+# Local tooling (DynamoDB Local jar, JRE)
 .local/
-BRIEF.md
-STATUS.md

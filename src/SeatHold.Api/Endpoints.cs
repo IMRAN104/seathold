@@ -16,8 +16,7 @@ public static class Endpoints
         app.MapGet("/events/{eventId}/seats", SeatMap);
     }
 
-    // Not one of the four buyer-facing calls; it exists so the demo and
-    // docker-compose have a way to put seats in the hall.
+    // Setup endpoint: seeds an event's seating grid.
     private static async Task<IResult> CreateEvent(string eventId, CreateEventRequest body, ISeatStore store, CancellationToken ct)
     {
         if (!SeatIds.IsValidEventId(eventId))
