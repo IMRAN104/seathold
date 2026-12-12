@@ -44,8 +44,9 @@ public sealed class SeatIdsTests
     [Fact]
     public void Event_id_and_idempotency_key_length_boundaries()
     {
-        Assert.True(SeatIds.IsValidEventId(new string('a', 64)));
-        Assert.False(SeatIds.IsValidEventId(new string('a', 65)));
+        Assert.Equal(64, SeatIds.MaxEventIdLength);
+        Assert.True(SeatIds.IsValidEventId(new string('a', SeatIds.MaxEventIdLength)));
+        Assert.False(SeatIds.IsValidEventId(new string('a', SeatIds.MaxEventIdLength + 1)));
 
         Assert.True(HoldRequestRules.IsValidIdempotencyKey(new string('k', 128)));
         Assert.False(HoldRequestRules.IsValidIdempotencyKey(new string('k', 129)));

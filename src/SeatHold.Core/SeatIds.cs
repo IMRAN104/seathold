@@ -13,12 +13,13 @@ public static partial class SeatIds
     [GeneratedRegex(@"^(?<row>[A-Z]{1,2})-(?<num>[1-9][0-9]{0,2})\z")]
     private static partial Regex Pattern();
 
-    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,64}\z")]
+    [GeneratedRegex(@"^[A-Za-z0-9_-]+\z")]
     private static partial Regex EventPattern();
 
     public static bool IsValid(string? seatId) => seatId is not null && Pattern().IsMatch(seatId);
 
-    public static bool IsValidEventId(string? eventId) => eventId is not null && EventPattern().IsMatch(eventId);
+    public static bool IsValidEventId(string? eventId) =>
+        eventId is { Length: > 0 and <= MaxEventIdLength } && EventPattern().IsMatch(eventId);
 
     public static string Make(int rowIndex, int number)
     {
