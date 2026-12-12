@@ -158,4 +158,26 @@ public abstract partial class SeatStoreContract
         await HoldAsync(eventId, "A-1", "A-2");
         Assert.Equal(ReleaseOutcome.HoldNotFound, await Store.ReleaseAsync(hold.HoldId));
     }
+
+    [Fact]
+    public async Task Pre_cancelled_token_aborts_every_operation_without_mutating_state()
+    {
+        var eventId = await SeedAsync(1, 2);
+        var hold = await HoldAsync(eventId, "A-1");
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var ct = cts.Token;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.CreateSeatsAsync(eventId, ["A-3"], ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.TryHoldAsync(eventId, ["A-2"], ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.ConfirmAsync(hold.HoldId, NewKey(), ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.ReleaseAsync(hold.HoldId, ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.GetSeatMapAsync(eventId, ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.SweepExpiredHoldsAsync(ct));
+
+        var map = await Store.GetSeatMapAsync(eventId);
+        Assert.Equal(2, map.Count);
+        Assert.Equal(SeatStatus.Held, map.Single(s => s.SeatId == "A-1").Status);
+        Assert.Equal(SeatStatus.Available, map.Single(s => s.SeatId == "A-2").Status);
+    }
 }

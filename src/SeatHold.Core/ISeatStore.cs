@@ -36,6 +36,9 @@ public interface ISeatStore
     /// written in one atomic step, so there is never a sold seat without an
     /// order or an order without its seats.
     /// </summary>
+    /// <exception cref="SeatStoreBusyException">
+    /// Thrown when concurrent writes keep conflicting after retries; nothing was written and the call is safe to retry.
+    /// </exception>
     Task<ConfirmResult> ConfirmAsync(string holdId, string idempotencyKey, CancellationToken ct = default);
 
     /// <summary>
@@ -43,6 +46,9 @@ public interface ISeatStore
     /// are touched, so releasing a lapsed hold never frees a seat that a
     /// later buyer has since claimed. A confirmed hold cannot be released.
     /// </summary>
+    /// <exception cref="SeatStoreBusyException">
+    /// Thrown when concurrent writes keep conflicting after retries; nothing was written and the call is safe to retry.
+    /// </exception>
     Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default);
 
     /// <summary>

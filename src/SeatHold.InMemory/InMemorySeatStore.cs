@@ -25,6 +25,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         HoldRequestRules.CheckEventId(eventId);
         HoldRequestRules.CheckSeedSeatIds(seatIds);
 
@@ -38,6 +39,7 @@ public sealed class InMemorySeatStore : ISeatStore
             }
             foreach (var seatId in seatIds)
             {
+                ct.ThrowIfCancellationRequested();
                 if (seats.TryAdd(seatId, new Seat(eventId, seatId, SeatStatus.Available, null, null, 0)))
                 {
                     created++;
@@ -49,6 +51,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<HoldResult> TryHoldAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         HoldRequestRules.CheckEventId(eventId);
         var problem = HoldRequestRules.Problem(seatIds, _options.MaxSeatsPerHold);
         if (problem is not null)
@@ -95,6 +98,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<ConfirmResult> ConfirmAsync(string holdId, string idempotencyKey, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(holdId);
         HoldRequestRules.CheckIdempotencyKey(idempotencyKey);
         lock (_gate)
@@ -141,6 +145,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(holdId);
         lock (_gate)
         {
@@ -169,6 +174,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<IReadOnlyList<Seat>> GetSeatMapAsync(string eventId, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         HoldRequestRules.CheckEventId(eventId);
         lock (_gate)
         {
@@ -182,14 +188,17 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<int> SweepExpiredHoldsAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var reset = 0;
         lock (_gate)
         {
             var now = StoreTime.Now(_clock);
             foreach (var seats in _events.Values)
             {
+                ct.ThrowIfCancellationRequested();
                 foreach (var seat in seats.Values.Where(s => s.Status == SeatStatus.Held && s.IsClaimableAt(now)).ToList())
                 {
+                    ct.ThrowIfCancellationRequested();
                     seats[seat.SeatId] = ToAvailable(seat);
                     reset++;
                 }
