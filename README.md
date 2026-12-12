@@ -103,7 +103,7 @@ docker compose up --build
 dotnet run --project src/SeatHold.LoadDemo -- --api http://localhost:8080
 ```
 
-Compose starts DynamoDB Local and the API with `SeatHold__Store=DynamoDb`, 45 second holds and table creation on startup. Both ports are published on 127.0.0.1 only, since the API has no authentication. The API waits up to a minute for DynamoDB Local to accept connections before creating the table, so the slower JVM start is not a problem. I have not run compose end to end yet. The numbers below come from the same setup run by hand, the DynamoDB Local jar on port 8000 and the API with these settings:
+Compose starts DynamoDB Local and the API with `SeatHold__Store=DynamoDb`, 45 second holds, a 5 second sweep interval and table creation on startup. Both ports are published on 127.0.0.1 only, since the API has no authentication. The API waits up to a minute for DynamoDB Local to accept connections before creating the table, so the slower JVM start is not a problem. I have not run compose end to end yet. The numbers below come from running the DynamoDB Local jar on port 8000 by hand with the API using the default 30 second sweep interval:
 
 ```bash
 SeatHold__Store=DynamoDb \
