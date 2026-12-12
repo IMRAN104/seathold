@@ -147,6 +147,6 @@ internal static class Items
 
     private static IReadOnlyList<string> Strings(AttributeValue value, string name) =>
         value.L is { } list
-            ? list.Select(v => v.S ?? throw new InvalidDataException($"DynamoDB list '{name}' contains a non-string entry")).ToList()
+            ? Array.AsReadOnly(list.Select(v => v.S ?? throw new InvalidDataException($"DynamoDB list '{name}' contains a non-string entry")).ToArray())
             : throw new InvalidDataException($"DynamoDB attribute '{name}' is not a list");
 }

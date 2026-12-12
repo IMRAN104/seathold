@@ -485,6 +485,22 @@ public sealed class DynamoDbCancellationTests
         Assert.Equal(["SEAT#A-1", "SEAT#A-2"], freed);
     }
 
+    [Fact]
+    public async Task Dynamo_store_snapshots_options_and_returns_read_only_order_seats()
+    {
+        var options = new SeatHoldOptions { HoldDuration = TimeSpan.FromMinutes(2), MaxSeatsPerHold = 1 };
+        using var client = new StubDynamoClient
+        {
+            OnGetItem = _ => new GetItemResponse { Item = OrderItem("ord-1", "pay-1", "h1", "gig", ["A-1"]) },
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock, options);
+        options.MaxSeatsPerHold = 10;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.TryHoldAsync("gig", ["A-1", "A-2"]));
+        var replay = await store.ConfirmAsync("h1", "pay-1");
+        Assert.Throws<NotSupportedException>(() => ((IList<string>)replay.Order!.SeatIds)[0] = "Z-9");
+    }
+
     private Dictionary<string, AttributeValue> ActiveHoldItem(string holdId, string eventId, IReadOnlyList<string> seats) => new()
     {
         ["PK"] = new($"HOLD#{holdId}"),

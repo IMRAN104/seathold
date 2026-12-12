@@ -180,4 +180,19 @@ public abstract partial class SeatStoreContract
         Assert.Equal(SeatStatus.Held, map.Single(s => s.SeatId == "A-1").Status);
         Assert.Equal(SeatStatus.Available, map.Single(s => s.SeatId == "A-2").Status);
     }
+
+    [Fact]
+    public async Task Mutating_options_after_store_creation_does_not_change_store_behaviour()
+    {
+        var options = new SeatHoldOptions { HoldDuration = TimeSpan.FromMinutes(2), MaxSeatsPerHold = 2 };
+        await UseOptionsAsync(options);
+        options.HoldDuration = TimeSpan.FromMinutes(99);
+        options.MaxSeatsPerHold = 50;
+
+        var eventId = await SeedAsync(1, 5);
+        var hold = await HoldAsync(eventId, "A-1", "A-2");
+
+        Assert.Equal(Clock.GetUtcNow() + TimeSpan.FromMinutes(2), hold.ExpiresAt);
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.TryHoldAsync(eventId, ["A-3", "A-4", "A-5"]));
+    }
 }

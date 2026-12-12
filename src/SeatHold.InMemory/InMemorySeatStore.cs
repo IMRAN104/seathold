@@ -20,7 +20,12 @@ public sealed class InMemorySeatStore : ISeatStore
     public InMemorySeatStore(TimeProvider clock, SeatHoldOptions? options = null)
     {
         _clock = clock;
-        _options = options ?? new SeatHoldOptions();
+        var resolved = options ?? new SeatHoldOptions();
+        _options = new SeatHoldOptions
+        {
+            HoldDuration = resolved.HoldDuration,
+            MaxSeatsPerHold = resolved.MaxSeatsPerHold,
+        };
     }
 
     public Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)

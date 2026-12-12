@@ -42,7 +42,12 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         _db = db;
         _table = tableName;
         _clock = clock;
-        _options = options ?? new SeatHoldOptions();
+        var resolved = options ?? new SeatHoldOptions();
+        _options = new SeatHoldOptions
+        {
+            HoldDuration = resolved.HoldDuration,
+            MaxSeatsPerHold = resolved.MaxSeatsPerHold,
+        };
     }
 
     public async Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)

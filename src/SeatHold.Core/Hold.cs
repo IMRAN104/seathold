@@ -18,8 +18,11 @@ public sealed record Hold(
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
-    public static Hold Create(string eventId, IReadOnlyList<string> seatIds, DateTimeOffset now, TimeSpan duration) =>
-        new(NewId(), eventId, seatIds.ToArray(), StoreTime.ToMillisecond(now + duration));
+    public static Hold Create(string eventId, IReadOnlyList<string> seatIds, DateTimeOffset now, TimeSpan duration)
+    {
+        ArgumentNullException.ThrowIfNull(seatIds);
+        return new(NewId(), eventId, Array.AsReadOnly(seatIds.ToArray()), StoreTime.ToMillisecond(now + duration));
+    }
 }
 
 public sealed record Order(

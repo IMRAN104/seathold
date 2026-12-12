@@ -15,9 +15,23 @@ public sealed record HoldResult(HoldOutcome Outcome, Hold? Hold, IReadOnlyList<s
 {
     public bool Succeeded => Outcome == HoldOutcome.Held;
 
-    public static HoldResult Won(Hold hold) => new(HoldOutcome.Held, hold, []);
-    public static HoldResult Taken(IReadOnlyList<string> seats) => new(HoldOutcome.SeatsTaken, null, seats);
-    public static HoldResult Unknown(IReadOnlyList<string> seats) => new(HoldOutcome.UnknownSeats, null, seats);
+    public static HoldResult Won(Hold hold)
+    {
+        ArgumentNullException.ThrowIfNull(hold);
+        return new(HoldOutcome.Held, hold, []);
+    }
+
+    public static HoldResult Taken(IReadOnlyList<string> seats)
+    {
+        ArgumentNullException.ThrowIfNull(seats);
+        return new(HoldOutcome.SeatsTaken, null, Array.AsReadOnly(seats.ToArray()));
+    }
+
+    public static HoldResult Unknown(IReadOnlyList<string> seats)
+    {
+        ArgumentNullException.ThrowIfNull(seats);
+        return new(HoldOutcome.UnknownSeats, null, Array.AsReadOnly(seats.ToArray()));
+    }
 }
 
 public enum ConfirmOutcome
@@ -43,9 +57,26 @@ public sealed record ConfirmResult(ConfirmOutcome Outcome, Order? Order)
 {
     public bool Succeeded => Outcome is ConfirmOutcome.Confirmed or ConfirmOutcome.AlreadyConfirmed;
 
-    public static ConfirmResult New(Order order) => new(ConfirmOutcome.Confirmed, order);
-    public static ConfirmResult Replay(Order order) => new(ConfirmOutcome.AlreadyConfirmed, order);
-    public static ConfirmResult Failed(ConfirmOutcome outcome) => new(outcome, null);
+    public static ConfirmResult New(Order order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        return new(ConfirmOutcome.Confirmed, order);
+    }
+
+    public static ConfirmResult Replay(Order order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        return new(ConfirmOutcome.AlreadyConfirmed, order);
+    }
+
+    public static ConfirmResult Failed(ConfirmOutcome outcome)
+    {
+        if (outcome is ConfirmOutcome.Confirmed or ConfirmOutcome.AlreadyConfirmed)
+        {
+            throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Use New or Replay for successful confirm outcomes.");
+        }
+        return new(outcome, null);
+    }
 }
 
 public enum ReleaseOutcome
