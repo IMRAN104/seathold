@@ -59,7 +59,9 @@ One table, three kinds of item:
 
 All seats of an event share a partition key, so the seat map is one logical `Query` (paginated) with `begins_with(SK, "SEAT#")`. Hold and order rows get their own partitions because they are looked up by id from `POST /holds/{id}/confirm`, which carries no event id. `version` goes up by one on every seat write and makes it easy to see in tests that a rolled-back hold touched nothing.
 
-**Hot partition note.** One very popular event puts every seat write on one partition key. A single DynamoDB partition handles about 1000 write units per second, and DynamoDB's adaptive capacity can split a hot partition by sort key range, which I have not measured. If one event needed more than that, I would shard the partition key by section (`EVENT#<id>#SEC#<n>`) so a hall's writes spread over several partitions, and do the seat map as one query per section.
+**Hot partition note.** One very popular event puts every seat write on one partition key. A single DynamoDB partition handles about 1000 write units per second, and DynamoDB's adaptive capacity can split a hot partition by sort key range, which has not been measured here. If one event needed more than that, I would shard the partition key by section (`EVENT#<id>#SEC#<n>`) so a hall's writes spread over several partitions, and do the seat map as one query per section.
+
+For state machines, exact DynamoDB condition expressions, and conflict retry loops, see [docs/architecture.md](docs/architecture.md).
 
 ## Quickstart
 
@@ -92,7 +94,7 @@ dotnet run --project src/SeatHold.LoadDemo                                   # i
 dotnet run --project src/SeatHold.LoadDemo -- --api http://localhost:5080    # over HTTP
 ```
 
-Over HTTP the demo waits out the real hold time before its second wave, so start the API with short holds for that: `SeatHold__HoldSeconds=10 dotnet run --project src/SeatHold.Api`. Other demo options: `--buyers`, `--late-buyers`, `--rows`, `--per-row`, `--seed`.
+Over HTTP the demo waits out the real hold time before its second wave, so start the API with short holds for that: `SeatHold__HoldSeconds=10 dotnet run --project src/SeatHold.Api`. Demo options and defaults: `--api URL`, `--buyers` (1000, >= 0), `--late-buyers` (300, >= 0), `--rows` (10, >= 1), `--per-row` (10, >= 1), `--seed` (42).
 
 ### With DynamoDB Local
 
@@ -119,20 +121,39 @@ The contract tests also run against DynamoDB Local when you point them at it. Wi
 SEATHOLD_DYNAMODB_URL=http://localhost:8000 dotnet test
 ```
 
-Other settings: `SeatHold__SweepSeconds` (default 30), `SeatHold__MaxSeatsPerHold` (default 10, at most 98), `SeatHold__DynamoDb__TableName` (default `seathold`), and `SeatHold__DynamoDb__Region` (default `us-east-1`). The API refuses to start on a hold or sweep time below one second.
+### Configuration
 
-## API
+Settings live under the `SeatHold` configuration section (`src/SeatHold.Api/appsettings.json`) and can be overridden with environment variables using `__`:
+
+| Setting | Default | Validation / notes |
+|---|---|---|
+| `SeatHold__Store` | `InMemory` | `InMemory` or `DynamoDb` (case-insensitive). Any other value or `null` fails startup. |
+| `SeatHold__HoldSeconds` | `300` | Must be at least `1`. |
+| `SeatHold__SweepSeconds` | `30` | Must be at least `1`. |
+| `SeatHold__MaxSeatsPerHold` | `10` | Must be `1` to `98` (`SeatHoldOptions.MaxSeatsLimit`). |
+| `SeatHold__DynamoDb__TableName` | `seathold` | Required (non-whitespace) when `Store=DynamoDb`. |
+| `SeatHold__DynamoDb__Region` | `us-east-1` | Required (non-whitespace) when `Store=DynamoDb`. |
+| `SeatHold__DynamoDb__ServiceUrl` | `""` | Empty uses standard AWS endpoint and credentials resolution. When set, must be an absolute `http` or `https` URL and uses dummy local credentials (`local`/`local`) with `MaxErrorRetry = 10`. |
+| `SeatHold__DynamoDb__CreateTable` | `false` | When `true` with `Store=DynamoDb`, waits up to 60 seconds during host startup for the endpoint and table to become `ACTIVE`, then enables TTL on `ttl`. |
+
+Local runs via `dotnet run --project src/SeatHold.Api` listen on `http://localhost:5080` (`launchSettings.json`). The container image (`src/SeatHold.Api/Dockerfile`) sets `ASPNETCORE_URLS=http://+:8080`, and `docker-compose.yml` publishes `127.0.0.1:8080:8080` and `127.0.0.1:8000:8000`.
+
+## API and error contracts
 
 | Call | Result |
 |---|---|
-| `GET /` | `200` plain-text health check. |
-| `PUT /events/{id}` `{"rows":10,"seatsPerRow":10}` | Creates seats A-1 to J-10. Idempotent. `400 bad_layout` outside 1 to 52 rows or 1 to 200 seats per row. |
-| `POST /events/{id}/holds` `{"seats":["A-1","A-2"]}` | `201` hold with `expiresAt`. `409 seats_taken` with the seats that were taken. `404 unknown_seats`. `400 bad_seats` for empty, duplicate, malformed or more than `MaxSeatsPerHold` (default 10) seats. |
-| `POST /holds/{id}/confirm` with `Idempotency-Key` header | `200` order. A replay returns the same order with `Idempotent-Replayed: true`. `410 hold_expired`, `404 hold_not_found`, `409 key_reused` or `already_confirmed`, `400 missing_idempotency_key` without a valid key. |
+| `GET /` | `200` plain-text health check (`SeatHold is up. Try GET /events/{id}/seats`). |
+| `PUT /events/{id}` `{"rows":10,"seatsPerRow":10}` | `200` `{"eventId","created","total"}`. Creates seats `A-1` to `J-10`. Idempotent (existing seats are untouched). `400 bad_layout` outside 1 to 52 rows or 1 to 200 seats per row (max 10,400 seats per HTTP request). |
+| `POST /events/{id}/holds` `{"seats":["A-1","A-2"]}` | `201` with `Location: /holds/{holdId}` and `{"holdId","eventId","seats","expiresAt"}`. `409 seats_taken` (with `seats` list). `404 unknown_seats` (with missing `seats` list; mixed taken and missing seats return `404 unknown_seats`). `400 bad_seats` for empty, duplicate, malformed, or more than `MaxSeatsPerHold` seats. |
+| `POST /holds/{id}/confirm` with `Idempotency-Key` header | `200` `{"orderId","holdId","eventId","seats","confirmedAt"}`. Replay returns the same order with `Idempotent-Replayed: true`. `410 hold_expired`, `404 hold_not_found`, `409 key_reused` or `already_confirmed`, `400 missing_idempotency_key` when missing, whitespace, or over 128 characters. |
 | `DELETE /holds/{id}` | `204`, `404 hold_not_found`, or `409 already_sold`. |
-| `GET /events/{id}/seats` | Counts and every seat with its status as of now. `404 event_not_found`. |
+| `GET /events/{id}/seats` | `200` `{"eventId","available","held","sold","seats":[...]}` with camelCase statuses (`available`, `held`, `sold`) as of now (lapsed holds appear as `available`). `404 event_not_found` when the event has no seats. |
 
-Event-id calls require 1 to 64 characters of letters, digits, dash and underscore, and answer `400 bad_event_id` otherwise. Malformed or empty JSON bodies return `400 bad_request`, and unexpected server failures return `500 internal_error`. If the store keeps hitting other in-flight transactions on the same items and gives up, a hold answers `409 seats_taken` naming the contended seats, because a seat inside another buyer's write is not free for this one. Confirm and release answer `503 busy` with `Retry-After: 1` instead; nothing was written, so retrying is safe.
+Error responses use the JSON shape `{"error":"<code>","message":"<text>","seats":[...]|null}` (`seats` is populated on `seats_taken` and `unknown_seats`):
+
+- **Input limits**: Event ids must match `^[A-Za-z0-9_-]{1,64}$` (`400 bad_event_id`). Seat ids must match `^[A-Z]{1,2}-[1-9][0-9]{0,2}$` (Core `SeatIds` supports up to 702 rows `A`..`ZZ` by 999 seats). `Idempotency-Key` must be 1 to 128 non-whitespace characters. Empty or >128-character hold ids return `404 hold_not_found` without sending an oversized key to DynamoDB.
+- **Request and server errors**: Malformed, null, or empty JSON bodies return `bad_request` (preserving `BadHttpRequestException.StatusCode`, typically `400`). Unexpected server failures return `500 internal_error`.
+- **Transaction conflicts**: Holds retry `TransactionConflict` up to 6 times with jitter and then answer `409 seats_taken` naming the contended seats. Confirm and release retry up to 12 times, re-read once to surface a winner that landed meanwhile, and otherwise answer `503 busy` with `Retry-After: 1`; nothing was written, so retrying is safe.
 
 ## Demo walkthrough
 
@@ -189,9 +210,31 @@ In the DynamoDB Local run the API's sweeper never logged a reset. Wave 2 buyers 
 
 The DynamoDB Local throughput says nothing about real DynamoDB. DynamoDB Local is a Java process on SQLite on the same 4 cores as the API, the demo and its 1000 buyers.
 
-### Tests
+### Tests and coverage
 
-The test suite has 211 cases (counted as individual cases reported by `dotnet test`, with each `[Theory]` row counted separately): the 43-case store contract runs once against the in-memory store and once against DynamoDB Local, plus 2 DynamoDB-only conflict cases, 31 API cases, 29 seat id cases, 18 store setup cases, 37 in-process DynamoDB unit cases (cancellation, internal guards, and table setup), 7 core model cases, and 1 sweeper case. Without `SEATHOLD_DYNAMODB_URL`, `dotnet test` reports 166 passed and 45 skipped. With DynamoDB Local configured, all 211 cases run; an earlier full run of the original 98-case suite on a 4-core VM took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
+The test suite has 211 cases (counted as individual cases reported by `dotnet test`, with each `[Theory]` row counted separately):
+
+- 43 store contract cases (`SeatStoreContract`) running against `InMemorySeatStore` (43) and `DynamoDbSeatStore` (43), plus 2 DynamoDB-only conflict cases (45 total in `DynamoDbSeatStoreTests`)
+- 31 API cases (`ApiTests`)
+- 29 seat id and rule validation cases (`SeatIdsTests`)
+- 18 store setup and startup lifecycle cases (`StoreSetupTests`)
+- 37 in-process DynamoDB unit cases (`DynamoDbCancellationTests`: 20, `DynamoDbInternalTests`: 11, `TableSetupTests`: 6)
+- 7 core model and constructor guard cases (`CoreTests`)
+- 1 background sweeper case (`ExpiredHoldSweeperTests`)
+
+Without `SEATHOLD_DYNAMODB_URL`, `dotnet test` executes 166 cases (166 passed, 45 skipped). With DynamoDB Local configured (including in `.github/workflows/ci.yml` against `amazon/dynamodb-local:3.3.2`), all 211 cases run; an earlier full run of the original 98-case suite on a 4-core VM took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
+
+Measured code coverage from `dotnet test -- --coverage --coverage-output-format cobertura` on the 166 non-DynamoDB-Local cases (with `SEATHOLD_DYNAMODB_URL` unset):
+
+| Assembly | Line coverage | Branch coverage |
+|---|---|---|
+| `SeatHold.InMemory` | 98.8% | 96.4% |
+| `SeatHold.DynamoDb` | 93.8% | 87.2% |
+| `SeatHold.Core` | 90.8% | 91.0% |
+| `SeatHold.Api` | 85.7% | 96.0% |
+| Overall (4 tested assemblies) | 91.9% (1435 / 1561) | 91.2% (455 / 499) |
+
+`SeatHold.LoadDemo` is not referenced by `SeatHold.Tests`; it is verified by running the CLI directly (including default and small-crowd runs in CI).
 
 The headline case starts 500 buyers, parks them all on one gate, then opens it. Each walks the 50 seats in its own random order until it lands one. The test asserts exactly 50 winners, 450 losers, 50 distinct seats and a seat map where every seat carries its winner's hold id. It runs with three seeds. Other cases: 500 buyers on one seat, 300 overlapping pair and triple holds, 100 parallel confirms with one key, 20 parallel confirms with different keys, release racing confirm on the same hold, a full sale under load, a clock that starts half a millisecond into a tick, expiry at and just past the boundary, a late confirm after someone else claimed the seat, release of a lapsed hold, multi-seat rollback, and abandoned holds returning to the pool.
 
@@ -226,18 +269,31 @@ Running the contract against DynamoDB Local found three real problems that the i
 - **Multi-region.** DynamoDB global tables resolve conflicts with last writer wins, which is the wrong rule for seats. Doing this across regions needs a home region per event, and that is a different project.
 - **Waitlist.** Released seats go back to whoever asks next.
 
-## Limitations and risks
+## Limitations and unverified items
 
 - Seat reservation is a well known problem. What this repo adds is the measured load test and the edge cases around expiry, retries and transactions, not a new idea.
-- DynamoDB Local does not reproduce throttling, partition limits or the latency of real DynamoDB, so I make no production-scale claims. The numbers above are correctness numbers first; the timings are what one small machine did.
-- The hot partition for one big event is described above but not load tested.
-- Clocks: `:now` comes from the API server. Several servers with skewed clocks would disagree about when a hold lapsed by the size of the skew. With NTP that is milliseconds against a five minute hold.
-- I have not run `docker compose` end to end. The DynamoDB path it sets up is the one I ran by hand.
-- The in-memory store keeps expired and confirmed holds (released holds are removed) and every order for the life of the process. DynamoDB TTL deletes unconfirmed hold rows a day after expiry, so a confirm that late gets `hold_not_found` there and `hold_expired` in memory.
+- **Unverified against real AWS DynamoDB**: DynamoDB Local does not reproduce production throttling, partition limits, IAM credential resolution, or multi-AZ latency, so no production-scale claims are made. The numbers above are correctness numbers first; the timings are what one small machine did.
+- **Hot partition not load tested**: All seats of one event share `PK = EVENT#<eventId>`; sharding by section is described in [docs/limitations.md](docs/limitations.md) but not implemented or load tested.
+- **Docker Compose not verified end to end**: `docker compose up --build` has not been run end to end (and Docker was not available in the latest verification environment). The DynamoDB path it configures is the same path run by hand against DynamoDB Local and in CI.
+- **DynamoDB Local tests skip by default**: Running `dotnet test` without `SEATHOLD_DYNAMODB_URL` skips the 45 cases in `DynamoDbSeatStoreTests`.
+- **Clock skew**: `:now` comes from the API server. Several servers with skewed clocks would disagree about when a hold lapsed by the size of the skew. With NTP that is milliseconds against a five minute hold.
+- **Store retention difference**: The in-memory store keeps expired and confirmed holds (released holds are removed) and every order for the life of the process. DynamoDB TTL deletes unconfirmed hold rows a day after expiry (with up to ~48 hours TTL lag), so a confirm that late gets `hold_not_found` there and `hold_expired` in memory.
+
+See [docs/limitations.md](docs/limitations.md) for the full list of scaling, security, and scope limits.
+
+## Documentation
+
+Detailed engineering notes live in [docs/](docs/README.md):
+
+- [docs/architecture.md](docs/architecture.md): components, DynamoDB schema, state machines, and conditional write / transaction algorithms.
+- [docs/decisions.md](docs/decisions.md): major design choices, rejected alternatives, and trade-offs.
+- [docs/limitations.md](docs/limitations.md): scaling limits, clock and storage edge cases, security scope, and unverified areas.
+- [docs/interview-guide.md](docs/interview-guide.md): likely technical interview questions with concise answers grounded in the code.
 
 ## Project layout
 
 ```
+docs/                    architecture, decisions, limitations, interview guide
 src/SeatHold.Core        domain types and the ISeatStore contract
 src/SeatHold.InMemory    same rules under a lock, for tests and the demo
 src/SeatHold.DynamoDb    conditional writes and transactions with AWSSDK.DynamoDBv2
