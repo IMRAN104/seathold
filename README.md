@@ -3,7 +3,7 @@
 Flash-sale seat reservations on DynamoDB where the database condition is the lock: five minute holds, automatic release, and no seat sold twice.
 
 [![CI](https://github.com/IMRAN104/seathold/actions/workflows/ci.yml/badge.svg)](https://github.com/IMRAN104/seathold/actions/workflows/ci.yml)
-![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4)
+![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ## The problem
@@ -63,7 +63,7 @@ All seats of an event share a partition key, so the seat map is one `Query` with
 
 ## Quickstart
 
-You need the .NET 8 SDK. Nothing here needs Docker or an AWS account.
+You need the .NET 10 SDK. Nothing here needs Docker or an AWS account.
 
 ```bash
 dotnet build
