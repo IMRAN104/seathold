@@ -212,6 +212,16 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.DoesNotContain("simulated store failure", body.GetProperty("message").GetString() ?? "");
     }
 
+    [Fact]
+    public async Task Root_endpoint_answers_ok()
+    {
+        var response = await _http.GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.Contains("SeatHold is up", text);
+    }
+
     private sealed class FailingSeatStore : ISeatStore
     {
         public Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default) =>

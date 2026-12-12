@@ -67,6 +67,8 @@ public static class Endpoints
         {
             return BadEventId();
         }
+        // Cap a single HTTP seed request at 10,400 seats (rows A-Z and AA-AZ,
+        // up to 200 per row), well within SeatIds's 702-row two-letter range.
         if (body.Rows is < 1 or > 52 || body.SeatsPerRow is < 1 or > 200)
         {
             return Error(400, "bad_layout", "rows must be 1 to 52 and seatsPerRow 1 to 200");
