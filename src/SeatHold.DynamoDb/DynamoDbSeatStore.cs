@@ -1,5 +1,6 @@
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
+using Microsoft.Extensions.Logging;
 using SeatHold.Core;
 using static SeatHold.DynamoDb.Items;
 
@@ -36,8 +37,14 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
     private readonly string _table;
     private readonly TimeProvider _clock;
     private readonly SeatHoldOptions _options;
+    private readonly ILogger<DynamoDbSeatStore>? _log;
 
-    public DynamoDbSeatStore(IAmazonDynamoDB db, string tableName, TimeProvider clock, SeatHoldOptions? options = null)
+    public DynamoDbSeatStore(
+        IAmazonDynamoDB db,
+        string tableName,
+        TimeProvider clock,
+        SeatHoldOptions? options = null,
+        ILogger<DynamoDbSeatStore>? log = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
@@ -45,6 +52,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         _db = db;
         _table = tableName;
         _clock = clock;
+        _log = log;
         var resolved = options ?? new SeatHoldOptions();
         if (resolved.HoldDuration <= TimeSpan.Zero)
         {
@@ -165,8 +173,16 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
             foreach (var item in page.Items ?? [])
             {
-                var key = new Dictionary<string, AttributeValue> { ["PK"] = item["PK"], ["SK"] = item["SK"] };
-                if (await FreeSeatAsync(key, item["holdId"].S, "holdExpiresAt < :now", now, ct))
+                if (!item.TryGetValue("PK", out var pk) ||
+                    !item.TryGetValue("SK", out var sk) ||
+                    !item.TryGetValue("holdId", out var holdId) ||
+                    string.IsNullOrEmpty(holdId.S))
+                {
+                    _log?.LogWarning("Skipping malformed expired seat row during sweep");
+                    continue;
+                }
+                var key = new Dictionary<string, AttributeValue> { ["PK"] = pk, ["SK"] = sk };
+                if (await FreeSeatAsync(key, holdId.S, "holdExpiresAt < :now", now, ct))
                 {
                     reset++;
                 }
@@ -228,8 +244,14 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
             {
                 await FreeSeatAsync(SeatKey(hold.EventId, seatId), hold.HoldId, null, null, CancellationToken.None);
             }
-            catch (Exception)
+            catch (Exception compensationEx)
             {
+                _log?.LogWarning(
+                    compensationEx,
+                    "Failed to free seat {SeatId} for event {EventId} after hold {HoldId} save failed",
+                    seatId,
+                    hold.EventId,
+                    hold.HoldId);
             }
             throw;
         }

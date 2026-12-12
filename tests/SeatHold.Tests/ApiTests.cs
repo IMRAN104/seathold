@@ -78,6 +78,7 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>, ID
         var response = await ConfirmAsync(holdId, "pay-late");
 
         Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        Assert.Equal("hold_expired", await ErrorAsync(response));
     }
 
     [Fact]
@@ -89,6 +90,7 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>, ID
         var response = await _http.PostAsync($"/holds/{holdId}/confirm", null);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("missing_idempotency_key", await ErrorAsync(response));
     }
 
     [Fact]
@@ -97,8 +99,12 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>, ID
         await SeedAsync("gig");
         var holdId = (await HoldAsync("gig", "C-4")).GetProperty("holdId").GetString()!;
 
-        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/holds/{holdId}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _http.DeleteAsync($"/holds/{holdId}")).StatusCode);
+        var first = await _http.DeleteAsync($"/holds/{holdId}");
+        var second = await _http.DeleteAsync($"/holds/{holdId}");
+
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, second.StatusCode);
+        Assert.Equal("hold_not_found", await ErrorAsync(second));
     }
 
     [Theory]
@@ -113,6 +119,7 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>, ID
             new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("bad_seats", await ErrorAsync(response));
     }
 
     [Fact]
@@ -138,6 +145,43 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>, ID
         Assert.Equal("event_not_found", await ErrorAsync(missing));
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         Assert.Equal("bad_event_id", await ErrorAsync(bad));
+    }
+
+    [Fact]
+    public async Task Bad_event_id_on_put_and_post_is_400()
+    {
+        var put = await _http.PutAsJsonAsync("/events/no%20spaces", new { rows = 1, seatsPerRow = 1 });
+        var post = await _http.PostAsJsonAsync("/events/no%20spaces/holds", new { seats = new[] { "A-1" } });
+
+        Assert.Equal(HttpStatusCode.BadRequest, put.StatusCode);
+        Assert.Equal("bad_event_id", await ErrorAsync(put));
+        Assert.Equal(HttpStatusCode.BadRequest, post.StatusCode);
+        Assert.Equal("bad_event_id", await ErrorAsync(post));
+    }
+
+    [Fact]
+    public async Task Confirm_of_unknown_hold_is_404_with_hold_not_found()
+    {
+        var response = await ConfirmAsync("missing-hold", "pay-1");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("hold_not_found", await ErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Seeding_reports_created_and_total_counts()
+    {
+        var first = await _http.PutAsJsonAsync("/events/gig", new { rows = 2, seatsPerRow = 3 });
+        var second = await _http.PutAsJsonAsync("/events/gig", new { rows = 2, seatsPerRow = 3 });
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        var firstBody = await first.Content.ReadFromJsonAsync<JsonElement>();
+        var secondBody = await second.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(6, firstBody.GetProperty("created").GetInt32());
+        Assert.Equal(6, firstBody.GetProperty("total").GetInt32());
+        Assert.Equal(0, secondBody.GetProperty("created").GetInt32());
+        Assert.Equal(6, secondBody.GetProperty("total").GetInt32());
     }
 
     [Fact]
@@ -374,7 +418,10 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>, ID
     {
         var response = await _http.PostAsJsonAsync($"/events/{eventId}/holds", new { seats });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return await response.Content.ReadFromJsonAsync<JsonElement>();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var holdId = body.GetProperty("holdId").GetString()!;
+        Assert.Equal($"/holds/{holdId}", response.Headers.Location?.ToString());
+        return body;
     }
 
     private Task<HttpResponseMessage> ConfirmAsync(string holdId, string key)

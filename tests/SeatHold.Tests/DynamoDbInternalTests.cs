@@ -1,4 +1,5 @@
 using Amazon.DynamoDBv2.Model;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using SeatHold.Core;
 using SeatHold.DynamoDb;
@@ -146,10 +147,107 @@ public sealed class DynamoDbInternalTests
         Assert.Equal(["Z-9"], result.FailedSeats);
     }
 
+    [Fact]
+    public async Task Sweep_skips_corrupt_items_and_continues_sweeping_valid_ones()
+    {
+        var freed = new List<string>();
+        var logger = new RecordingLogger<DynamoDbSeatStore>();
+        using var client = new StubDynamoClient
+        {
+            OnScan = _ => new ScanResponse
+            {
+                Items =
+                [
+                    new Dictionary<string, AttributeValue> { ["PK"] = new("EVENT#gig"), ["SK"] = new("SEAT#A-1") },
+                    new Dictionary<string, AttributeValue> { ["PK"] = new("EVENT#gig"), ["SK"] = new("SEAT#A-2"), ["holdId"] = new("h2") },
+                ],
+            },
+            OnUpdateItem = req =>
+            {
+                freed.Add(req.Key["SK"].S);
+                return new UpdateItemResponse();
+            },
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock, log: logger);
+
+        var reset = await store.SweepExpiredHoldsAsync();
+
+        Assert.Equal(1, reset);
+        Assert.Equal(["SEAT#A-2"], freed);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Single_seat_hold_frees_seat_with_none_token_when_hold_save_fails()
+    {
+        var updates = 0;
+        using var client = new StubDynamoClient
+        {
+            OnUpdateItem = _ =>
+            {
+                updates++;
+                return new UpdateItemResponse();
+            },
+            OnPutItem = _ => throw new InvalidOperationException("hold save failed"),
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+        using var cts = new CancellationTokenSource();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryHoldAsync("gig", ["A-1"], cts.Token));
+
+        Assert.Equal("hold save failed", ex.Message);
+        Assert.Equal(2, updates);
+        Assert.Equal(CancellationToken.None, client.LastUpdateToken);
+    }
+
+    [Fact]
+    public async Task Single_seat_hold_logs_warning_and_rethrows_original_when_compensation_fails()
+    {
+        var updates = 0;
+        var logger = new RecordingLogger<DynamoDbSeatStore>();
+        using var client = new StubDynamoClient
+        {
+            OnUpdateItem = _ =>
+            {
+                updates++;
+                if (updates == 2)
+                {
+                    throw new IOException("compensation failed");
+                }
+                return new UpdateItemResponse();
+            },
+            OnPutItem = _ => throw new InvalidOperationException("hold save failed"),
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock, log: logger);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryHoldAsync("gig", ["A-1"]));
+
+        Assert.Equal("hold save failed", ex.Message);
+        Assert.Equal(2, updates);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Exception is IOException);
+    }
+
     private static Dictionary<string, AttributeValue> MutateSeat(Action<Dictionary<string, AttributeValue>> mutate)
     {
         var item = Items.NewSeat("gig", "A-1");
         mutate(item);
         return item;
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, Exception? Exception, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, exception, formatter(state, exception)));
     }
 }

@@ -66,7 +66,8 @@ public static class StoreSetup
                     sp.GetRequiredService<IAmazonDynamoDB>(),
                     settings.DynamoDb.TableName,
                     sp.GetRequiredService<TimeProvider>(),
-                    options));
+                    options,
+                    sp.GetRequiredService<ILogger<DynamoDbSeatStore>>()));
                 break;
 
             default:

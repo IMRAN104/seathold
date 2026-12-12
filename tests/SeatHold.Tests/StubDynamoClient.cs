@@ -34,8 +34,13 @@ internal sealed class StubDynamoClient() : AmazonDynamoDBClient(
     public override Task<PutItemResponse> PutItemAsync(PutItemRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult((OnPutItem ?? throw new InvalidOperationException("unexpected PutItemAsync"))(request));
 
-    public override Task<UpdateItemResponse> UpdateItemAsync(UpdateItemRequest request, CancellationToken cancellationToken = default) =>
-        Task.FromResult((OnUpdateItem ?? throw new InvalidOperationException("unexpected UpdateItemAsync"))(request));
+    public CancellationToken LastUpdateToken { get; private set; }
+
+    public override Task<UpdateItemResponse> UpdateItemAsync(UpdateItemRequest request, CancellationToken cancellationToken = default)
+    {
+        LastUpdateToken = cancellationToken;
+        return Task.FromResult((OnUpdateItem ?? throw new InvalidOperationException("unexpected UpdateItemAsync"))(request));
+    }
 
     public override Task<QueryResponse> QueryAsync(QueryRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult((OnQuery ?? throw new InvalidOperationException("unexpected QueryAsync"))(request));
