@@ -16,7 +16,7 @@ public static class TableSetup
         EnsureTableAsync(db, tableName, TimeProvider.System, ct);
 
     public static Task EnsureTableAsync(
-        IAmazonDynamoDB db, string tableName, TimeProvider clock, CancellationToken ct = default) =>
+        IAmazonDynamoDB db, string tableName, TimeProvider clock, CancellationToken ct) =>
         EnsureTableAsync(db, tableName, clock, Patience, Poll, ct);
 
     internal static async Task EnsureTableAsync(

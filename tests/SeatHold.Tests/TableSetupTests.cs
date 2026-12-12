@@ -184,4 +184,30 @@ public sealed class TableSetupTests
         await Assert.ThrowsAsync<AmazonDynamoDBException>(() =>
             TableSetup.EnsureTableAsync(realValidationError, "seathold", _clock, TimeSpan.FromSeconds(5), TimeSpan.Zero));
     }
+
+    [Fact]
+    public async Task Public_overloads_accept_default_cancellation_token_without_ambiguity()
+    {
+        var describes = 0;
+        using var db = new StubDynamoClient
+        {
+            OnDescribeTable = (_, _) =>
+            {
+                describes++;
+                return Task.FromResult(new DescribeTableResponse
+                {
+                    Table = new TableDescription { TableStatus = TableStatus.ACTIVE },
+                });
+            },
+            OnDescribeTtl = (_, _) => Task.FromResult(new DescribeTimeToLiveResponse
+            {
+                TimeToLiveDescription = new TimeToLiveDescription { TimeToLiveStatus = TimeToLiveStatus.ENABLED },
+            }),
+        };
+
+        await TableSetup.EnsureTableAsync(db, "seathold", default);
+        await TableSetup.EnsureTableAsync(db, "seathold", _clock, default);
+
+        Assert.Equal(4, describes);
+    }
 }
