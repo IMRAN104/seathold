@@ -12,7 +12,16 @@ public class SeatIdsTests
     [InlineData("A1", false)]
     [InlineData("ABC-1", false)]
     [InlineData("A-1000", false)]
+    [InlineData("A-1\n", false)]
     public void Recognises_seat_ids(string id, bool valid) => Assert.Equal(valid, SeatIds.IsValid(id));
+
+    [Theory]
+    [InlineData("gig", true)]
+    [InlineData("show_2026-1", true)]
+    [InlineData("gig\n", false)]
+    [InlineData("no spaces", false)]
+    [InlineData("", false)]
+    public void Recognises_event_ids(string id, bool valid) => Assert.Equal(valid, SeatIds.IsValidEventId(id));
 
     [Fact]
     public void Rows_go_past_z_into_two_letters()
