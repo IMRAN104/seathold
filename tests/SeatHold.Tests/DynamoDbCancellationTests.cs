@@ -119,6 +119,28 @@ public sealed class DynamoDbCancellationTests
         Assert.Equal(1, attempts);
     }
 
+    [Fact]
+    public async Task Corrupt_hold_state_throws_invalid_data()
+    {
+        var item = ActiveHoldItem("h1", "gig", ["A-1"]);
+        item["state"] = new("UNKNOWN");
+        using var client = new StubDynamoClient { OnGetItem = _ => new GetItemResponse { Item = item } };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.ReleaseAsync("h1"));
+    }
+
+    [Fact]
+    public async Task Missing_hold_attribute_throws_invalid_data()
+    {
+        var item = ActiveHoldItem("h1", "gig", ["A-1"]);
+        item.Remove("seats");
+        using var client = new StubDynamoClient { OnGetItem = _ => new GetItemResponse { Item = item } };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.ReleaseAsync("h1"));
+    }
+
     private Dictionary<string, AttributeValue> ActiveHoldItem(string holdId, string eventId, IReadOnlyList<string> seats) => new()
     {
         ["PK"] = new($"HOLD#{holdId}"),

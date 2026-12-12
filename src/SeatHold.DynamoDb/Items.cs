@@ -74,9 +74,9 @@ internal static class Items
 
     public static Seat ToSeat(Dictionary<string, AttributeValue> item)
     {
-        var eventId = item["PK"].S["EVENT#".Length..];
-        var seatId = item["SK"].S["SEAT#".Length..];
-        var status = item["status"].S switch
+        var eventId = StripPrefix(RequireString(item, "PK"), "EVENT#", "PK");
+        var seatId = StripPrefix(RequireString(item, "SK"), "SEAT#", "SK");
+        var status = RequireString(item, "status") switch
         {
             Available => SeatStatus.Available,
             Held => SeatStatus.Held,
@@ -85,25 +85,35 @@ internal static class Items
         };
         return new Seat(eventId, seatId, status,
             item.TryGetValue("holdId", out var h) ? h.S : null,
-            item.TryGetValue("holdExpiresAt", out var e) ? Time(e) : null,
-            Long(item["version"]));
+            item.TryGetValue("holdExpiresAt", out var e) ? Time(e, "holdExpiresAt") : null,
+            Long(Require(item, "version"), "version"));
     }
 
-    public static Hold ToHold(Dictionary<string, AttributeValue> item) => new(
-        item["PK"].S["HOLD#".Length..],
-        item["eventId"].S,
-        Strings(item["seats"]),
-        Time(item["expiresAt"]),
-        item["state"].S == Confirmed ? HoldState.Confirmed : HoldState.Active,
-        item.TryGetValue("idempotencyKey", out var k) ? k.S : null);
+    public static Hold ToHold(Dictionary<string, AttributeValue> item)
+    {
+        var holdId = StripPrefix(RequireString(item, "PK"), "HOLD#", "PK");
+        var state = RequireString(item, "state") switch
+        {
+            Active => HoldState.Active,
+            Confirmed => HoldState.Confirmed,
+            var other => throw new InvalidDataException($"hold {holdId} has state '{other}'"),
+        };
+        return new Hold(
+            holdId,
+            RequireString(item, "eventId"),
+            Strings(Require(item, "seats"), "seats"),
+            Time(Require(item, "expiresAt"), "expiresAt"),
+            state,
+            item.TryGetValue("idempotencyKey", out var k) ? k.S : null);
+    }
 
     public static Order ToOrder(Dictionary<string, AttributeValue> item) => new(
-        item["orderId"].S,
-        item["PK"].S["ORDER#".Length..],
-        item["holdId"].S,
-        item["eventId"].S,
-        Strings(item["seats"]),
-        Time(item["confirmedAt"]));
+        RequireString(item, "orderId"),
+        StripPrefix(RequireString(item, "PK"), "ORDER#", "PK"),
+        RequireString(item, "holdId"),
+        RequireString(item, "eventId"),
+        Strings(Require(item, "seats"), "seats"),
+        Time(Require(item, "confirmedAt"), "confirmedAt"));
 
     public static AttributeValue S(string value) => new() { S = value };
 
@@ -111,9 +121,29 @@ internal static class Items
 
     public static AttributeValue Millis(DateTimeOffset at) => N(at.ToUnixTimeMilliseconds());
 
-    private static long Long(AttributeValue value) => long.Parse(value.N, CultureInfo.InvariantCulture);
+    private static AttributeValue Require(Dictionary<string, AttributeValue> item, string name) =>
+        item.TryGetValue(name, out var value)
+            ? value
+            : throw new InvalidDataException($"DynamoDB item is missing attribute '{name}'");
 
-    private static DateTimeOffset Time(AttributeValue value) => DateTimeOffset.FromUnixTimeMilliseconds(Long(value));
+    private static string RequireString(Dictionary<string, AttributeValue> item, string name) =>
+        Require(item, name).S ?? throw new InvalidDataException($"DynamoDB attribute '{name}' is not a string");
 
-    private static IReadOnlyList<string> Strings(AttributeValue value) => value.L.Select(v => v.S).ToList();
+    private static string StripPrefix(string value, string prefix, string name) =>
+        value.StartsWith(prefix, StringComparison.Ordinal)
+            ? value[prefix.Length..]
+            : throw new InvalidDataException($"DynamoDB attribute '{name}' value '{value}' does not start with '{prefix}'");
+
+    private static long Long(AttributeValue value, string name) =>
+        long.TryParse(value.N, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : throw new InvalidDataException($"DynamoDB attribute '{name}' is not an integer");
+
+    private static DateTimeOffset Time(AttributeValue value, string name) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(Long(value, name));
+
+    private static IReadOnlyList<string> Strings(AttributeValue value, string name) =>
+        value.L is { } list
+            ? list.Select(v => v.S ?? throw new InvalidDataException($"DynamoDB list '{name}' contains a non-string entry")).ToList()
+            : throw new InvalidDataException($"DynamoDB attribute '{name}' is not a list");
 }
