@@ -54,10 +54,10 @@ One table, three kinds of item:
 | PK | SK | Attributes |
 |---|---|---|
 | `EVENT#<eventId>` | `SEAT#<row>-<number>` | `status`, `holdId`, `holdExpiresAt` (epoch ms), `version` |
-| `HOLD#<holdId>` | `HOLD` | `eventId`, `seats`, `expiresAt`, `state`, `idempotencyKey`, `ttl` |
+| `HOLD#<holdId>` | `HOLD` | `eventId`, `seats`, `expiresAt`, `state`, `idempotencyKey` (set on confirm), `ttl` |
 | `ORDER#<idempotencyKey>` | `ORDER` | `orderId`, `holdId`, `eventId`, `seats`, `confirmedAt` |
 
-All seats of an event share a partition key, so the seat map is one `Query` with `begins_with(SK, "SEAT#")`. Hold and order rows get their own partitions because they are looked up by id from `POST /holds/{id}/confirm`, which carries no event id. `version` goes up by one on every seat write and makes it easy to see in tests that a rolled-back hold touched nothing.
+All seats of an event share a partition key, so the seat map is one logical `Query` (paginated) with `begins_with(SK, "SEAT#")`. Hold and order rows get their own partitions because they are looked up by id from `POST /holds/{id}/confirm`, which carries no event id. `version` goes up by one on every seat write and makes it easy to see in tests that a rolled-back hold touched nothing.
 
 **Hot partition note.** One very popular event puts every seat write on one partition key. A single DynamoDB partition handles about 1000 write units per second, and DynamoDB's adaptive capacity can split a hot partition by sort key range, which I have not measured. If one event needed more than that, I would shard the partition key by section (`EVENT#<id>#SEC#<n>`) so a hall's writes spread over several partitions, and do the seat map as one query per section.
 
@@ -119,19 +119,20 @@ The contract tests also run against DynamoDB Local when you point them at it. Wi
 SEATHOLD_DYNAMODB_URL=http://localhost:8000 dotnet test
 ```
 
-Other settings: `SeatHold__SweepSeconds` (default 30) and `SeatHold__MaxSeatsPerHold` (default 10, at most 98). The API refuses to start on a hold or sweep time below one second.
+Other settings: `SeatHold__SweepSeconds` (default 30), `SeatHold__MaxSeatsPerHold` (default 10, at most 98), `SeatHold__DynamoDb__TableName` (default `seathold`), and `SeatHold__DynamoDb__Region` (default `us-east-1`). The API refuses to start on a hold or sweep time below one second.
 
 ## API
 
 | Call | Result |
 |---|---|
+| `GET /` | `200` plain-text health check. |
 | `PUT /events/{id}` `{"rows":10,"seatsPerRow":10}` | Creates seats A-1 to J-10. Idempotent. `400 bad_layout` outside 1 to 52 rows or 1 to 200 seats per row. |
-| `POST /events/{id}/holds` `{"seats":["A-1","A-2"]}` | `201` hold with `expiresAt`. `409 seats_taken` with the seats that were taken. `404 unknown_seats`. `400` for empty, duplicate, malformed or more than 10 seats. |
-| `POST /holds/{id}/confirm` with `Idempotency-Key` header | `200` order. A replay returns the same order with `Idempotent-Replayed: true`. `410 hold_expired`, `404 hold_not_found`, `409 key_reused` or `already_confirmed`, `400` without a key. |
-| `DELETE /holds/{id}` | `204`, `404`, or `409 already_sold`. |
+| `POST /events/{id}/holds` `{"seats":["A-1","A-2"]}` | `201` hold with `expiresAt`. `409 seats_taken` with the seats that were taken. `404 unknown_seats`. `400 bad_seats` for empty, duplicate, malformed or more than `MaxSeatsPerHold` (default 10) seats. |
+| `POST /holds/{id}/confirm` with `Idempotency-Key` header | `200` order. A replay returns the same order with `Idempotent-Replayed: true`. `410 hold_expired`, `404 hold_not_found`, `409 key_reused` or `already_confirmed`, `400 missing_idempotency_key` without a valid key. |
+| `DELETE /holds/{id}` | `204`, `404 hold_not_found`, or `409 already_sold`. |
 | `GET /events/{id}/seats` | Counts and every seat with its status as of now. `404 event_not_found`. |
 
-Every call answers `400 bad_event_id` for an event id that is not letters, digits, dash and underscore. If the store keeps hitting other in-flight transactions on the same items and gives up, a hold answers `409 seats_taken` naming the contended seats, because a seat inside another buyer's write is not free for this one. Confirm and release answer `503 busy` with `Retry-After: 1` instead; nothing was written, so retrying is safe.
+Event-id calls require 1 to 64 characters of letters, digits, dash and underscore, and answer `400 bad_event_id` otherwise. Malformed or empty JSON bodies return `400 bad_request`, and unexpected server failures return `500 internal_error`. If the store keeps hitting other in-flight transactions on the same items and gives up, a hold answers `409 seats_taken` naming the contended seats, because a seat inside another buyer's write is not free for this one. Confirm and release answer `503 busy` with `Retry-After: 1` instead; nothing was written, so retrying is safe.
 
 ## Demo walkthrough
 
@@ -190,7 +191,7 @@ The DynamoDB Local throughput says nothing about real DynamoDB. DynamoDB Local i
 
 ### Tests
 
-The test suite has 133 cases (counted as individual cases reported by `dotnet test`, with each `[Theory]` row counted separately): the 38-case store contract runs once against the in-memory store and once against DynamoDB Local, plus 2 DynamoDB-only conflict cases, 20 API cases, 15 seat id cases, 10 store setup cases, and 10 in-process DynamoDB unit cases. Without `SEATHOLD_DYNAMODB_URL`, `dotnet test` reports 93 passed and 40 skipped. With DynamoDB Local configured, all 133 cases run; an earlier full run of the original 98-case suite on a 4-core VM took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
+The test suite has 208 cases (counted as individual cases reported by `dotnet test`, with each `[Theory]` row counted separately): the 43-case store contract runs once against the in-memory store and once against DynamoDB Local, plus 2 DynamoDB-only conflict cases, 31 API cases, 29 seat id cases, 18 store setup cases, 34 in-process DynamoDB unit cases (cancellation, internal guards, and table setup), 7 core model cases, and 1 sweeper case. Without `SEATHOLD_DYNAMODB_URL`, `dotnet test` reports 163 passed and 45 skipped. With DynamoDB Local configured, all 208 cases run; an earlier full run of the original 98-case suite on a 4-core VM took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
 
 The headline case starts 500 buyers, parks them all on one gate, then opens it. Each walks the 50 seats in its own random order until it lands one. The test asserts exactly 50 winners, 450 losers, 50 distinct seats and a seat map where every seat carries its winner's hold id. It runs with three seeds. Other cases: 500 buyers on one seat, 300 overlapping pair and triple holds, 100 parallel confirms with one key, 20 parallel confirms with different keys, release racing confirm on the same hold, a full sale under load, a clock that starts half a millisecond into a tick, expiry at and just past the boundary, a late confirm after someone else claimed the seat, release of a lapsed hold, multi-seat rollback, and abandoned holds returning to the pool.
 
@@ -208,7 +209,7 @@ Running the contract against DynamoDB Local found three real problems that the i
 
 - **Conditions over locks.** No application lock, no Redis, no "SELECT then UPDATE". Any number of API instances can serve the same event because the only arbiter is the conditional write.
 - **Single seat uses UpdateItem, several seats use a transaction.** A transaction costs twice the write units, and a single conditional update is already atomic. The cost is two code paths; the contract tests cover both.
-- **The hold row is written after the single-seat update.** If that put fails, the store frees the seat right away rather than leaving it dead for five minutes. If the process dies in between, the seat lapses at expiry like any abandoned hold.
+- **The hold row is written after the single-seat update.** If that put fails, the store frees the seat right away rather than leaving it dead for the hold duration. If the process dies in between, the seat lapses at expiry like any abandoned hold.
 - **Conflict retries.** A write that touches an item inside someone else's in-flight transaction gets `TransactionConflict`. That is bad timing, not a lost race, so the store retries a few times with jitter. A hold that is still conflicting reports the contended seats as taken; a confirm or release first re-reads the rows to report a winner that landed meanwhile, and only then gives up with `503 busy`.
 - **Order keyed by idempotency key.** The key the payment provider sends is the order's identity. That makes "same callback twice" a conditional put that fails, not an extra lookup table.
 - **The in-memory store enforces the same rules under one lock.** It proves the logic and the invariants and lets the tests and demo run anywhere. DynamoDB Local proves the real conditional writes and transactions. Neither reproduces production throttling, partition limits or multi-AZ latency.
@@ -232,7 +233,7 @@ Running the contract against DynamoDB Local found three real problems that the i
 - The hot partition for one big event is described above but not load tested.
 - Clocks: `:now` comes from the API server. Several servers with skewed clocks would disagree about when a hold lapsed by the size of the skew. With NTP that is milliseconds against a five minute hold.
 - I have not run `docker compose` end to end. The DynamoDB path it sets up is the one I ran by hand.
-- The in-memory store keeps every hold and order for the life of the process. DynamoDB TTL deletes unconfirmed hold rows a day after expiry, so a confirm that late gets `hold_not_found` there and `hold_expired` in memory.
+- The in-memory store keeps expired and confirmed holds (released holds are removed) and every order for the life of the process. DynamoDB TTL deletes unconfirmed hold rows a day after expiry, so a confirm that late gets `hold_not_found` there and `hold_expired` in memory.
 
 ## Project layout
 
