@@ -6,7 +6,7 @@ using SeatHold.LoadDemo;
 // A flash sale in three acts: a crowd fights over the seats, some winners
 // pay and some walk away, then the abandoned seats go back on sale.
 var opts = DemoOptions.Parse(args);
-IBoxOffice box = opts.Api is { } api ? new HttpBoxOffice(api) : new InProcessBoxOffice(new DemoClock());
+using IBoxOffice box = opts.Api is { } api ? new HttpBoxOffice(api) : new InProcessBoxOffice(new DemoClock());
 var eventId = $"drop-{DateTime.UtcNow:HHmmss}";
 var seatCount = opts.Rows * opts.PerRow;
 var failures = new List<string>();
@@ -54,11 +54,19 @@ await Task.WhenAll(payers.Select(async w =>
     }
     orders[w.Seat] = both[0] ?? both[1] ?? "";
 }));
-await Task.WhenAll(cancellers.Select(w => box.ReleaseAsync(w.HoldId)));
+var failedReleases = 0;
+await Task.WhenAll(cancellers.Select(async w =>
+{
+    if (!await box.ReleaseAsync(w.HoldId))
+    {
+        Interlocked.Increment(ref failedReleases);
+    }
+}));
 
 Console.WriteLine($"{payers.Count} buyers paid (each callback sent twice, in parallel), {cancellers.Count} cancelled, {abandoners.Count} walked away");
 Check(failedConfirms == 0, $"{failedConfirms} paying buyers had a callback refused");
 Check(duplicateOrders == 0, $"{duplicateOrders} retried callbacks produced a different order");
+Check(failedReleases == 0, $"{failedReleases} cancelling buyers had a release refused");
 map = await box.SeatMapAsync(eventId);
 SeatMapPrinter.Print(map);
 
@@ -75,8 +83,7 @@ var unsoldBefore = seatCount - winners.Count;
 Console.WriteLine($"Holds expired. {(opts.Api is null ? "Before any sweep the" : "The")} map shows {freeAfterExpiry} seats available " +
     $"({cancellers.Count} cancelled + {abandoners.Count} abandoned{(unsoldBefore > 0 ? $" + {unsoldBefore} never held" : "")})");
 Check(freeAfterExpiry == cancellers.Count + abandoners.Count + unsoldBefore, "abandoned seats are back in the pool");
-var swept = await box.SweepAsync();
-if (swept >= 0)
+if (await box.SweepAsync() is { } swept)
 {
     Console.WriteLine($"Sweeper wrote {swept} lapsed seats back to available");
 }

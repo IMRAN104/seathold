@@ -8,14 +8,14 @@ using SeatHold.InMemory;
 namespace SeatHold.LoadDemo;
 
 /// <summary>The box office as the demo sees it: either the store in-process or the HTTP API.</summary>
-public interface IBoxOffice
+public interface IBoxOffice : IDisposable
 {
     Task CreateEventAsync(string eventId, int rows, int seatsPerRow);
     Task<(string? HoldId, DateTimeOffset ExpiresAt)> TryHoldAsync(string eventId, string seat);
     Task<string?> ConfirmAsync(string holdId, string idempotencyKey);
-    Task ReleaseAsync(string holdId);
+    Task<bool> ReleaseAsync(string holdId);
     Task<IReadOnlyList<(string Seat, SeatStatus Status)>> SeatMapAsync(string eventId);
-    Task<int> SweepAsync();
+    Task<int?> SweepAsync();
     Task WaitPastAsync(DateTimeOffset instant);
 }
 
@@ -43,17 +43,22 @@ public sealed class InProcessBoxOffice(DemoClock clock) : IBoxOffice
     public async Task<string?> ConfirmAsync(string holdId, string key) =>
         (await _store.ConfirmAsync(holdId, key)).Order?.OrderId;
 
-    public Task ReleaseAsync(string holdId) => _store.ReleaseAsync(holdId);
+    public async Task<bool> ReleaseAsync(string holdId) =>
+        await _store.ReleaseAsync(holdId) == ReleaseOutcome.Released;
 
     public async Task<IReadOnlyList<(string, SeatStatus)>> SeatMapAsync(string eventId) =>
         (await _store.GetSeatMapAsync(eventId)).Select(s => (s.SeatId, s.Status)).ToList();
 
-    public Task<int> SweepAsync() => _store.SweepExpiredHoldsAsync();
+    public async Task<int?> SweepAsync() => await _store.SweepExpiredHoldsAsync();
 
     public Task WaitPastAsync(DateTimeOffset instant)
     {
         clock.MovePast(instant);
         return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
     }
 }
 
@@ -76,44 +81,52 @@ public sealed class HttpBoxOffice : IBoxOffice
 
     public async Task CreateEventAsync(string eventId, int rows, int seatsPerRow)
     {
-        var response = await _http.PutAsJsonAsync($"/events/{eventId}", new { rows, seatsPerRow }, Json);
+        using var response = await _http.PutAsJsonAsync($"/events/{eventId}", new { rows, seatsPerRow }, Json);
         response.EnsureSuccessStatusCode();
     }
 
     public async Task<(string?, DateTimeOffset)> TryHoldAsync(string eventId, string seat)
     {
-        var response = await _http.PostAsJsonAsync($"/events/{eventId}/holds", new { seats = new[] { seat } }, Json);
+        using var response = await _http.PostAsJsonAsync($"/events/{eventId}/holds", new { seats = new[] { seat } }, Json);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
             return (null, default);
         }
         response.EnsureSuccessStatusCode();
-        var hold = await response.Content.ReadFromJsonAsync<HoldBody>(Json);
-        return (hold!.HoldId, hold.ExpiresAt);
+        var hold = await response.Content.ReadFromJsonAsync<HoldBody>(Json)
+            ?? throw new InvalidOperationException($"Empty hold response for {eventId}/{seat}");
+        return (hold.HoldId, hold.ExpiresAt);
     }
 
     public async Task<string?> ConfirmAsync(string holdId, string key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/holds/{holdId}/confirm");
         request.Headers.Add("Idempotency-Key", key);
-        var response = await _http.SendAsync(request);
+        using var response = await _http.SendAsync(request);
         if (!response.IsSuccessStatusCode)
         {
             return null;
         }
-        return (await response.Content.ReadFromJsonAsync<OrderBody>(Json))!.OrderId;
+        var order = await response.Content.ReadFromJsonAsync<OrderBody>(Json)
+            ?? throw new InvalidOperationException($"Empty order response for hold {holdId}");
+        return order.OrderId;
     }
 
-    public async Task ReleaseAsync(string holdId) => (await _http.DeleteAsync($"/holds/{holdId}")).EnsureSuccessStatusCode();
+    public async Task<bool> ReleaseAsync(string holdId)
+    {
+        using var response = await _http.DeleteAsync($"/holds/{holdId}");
+        return response.IsSuccessStatusCode;
+    }
 
     public async Task<IReadOnlyList<(string, SeatStatus)>> SeatMapAsync(string eventId)
     {
-        var map = await _http.GetFromJsonAsync<MapBody>($"/events/{eventId}/seats", Json);
-        return map!.Seats.Select(s => (s.Seat, s.Status)).ToList();
+        var map = await _http.GetFromJsonAsync<MapBody>($"/events/{eventId}/seats", Json)
+            ?? throw new InvalidOperationException($"Empty seat map response for event {eventId}");
+        return map.Seats.Select(s => (s.Seat, s.Status)).ToList();
     }
 
     // The API runs its own sweeper on a timer; the demo does not poke it.
-    public Task<int> SweepAsync() => Task.FromResult(-1);
+    public Task<int?> SweepAsync() => Task.FromResult<int?>(null);
 
     public async Task WaitPastAsync(DateTimeOffset instant)
     {
@@ -123,6 +136,8 @@ public sealed class HttpBoxOffice : IBoxOffice
             await Task.Delay(wait);
         }
     }
+
+    public void Dispose() => _http.Dispose();
 
     private sealed record HoldBody(string HoldId, DateTimeOffset ExpiresAt);
     private sealed record OrderBody(string OrderId);

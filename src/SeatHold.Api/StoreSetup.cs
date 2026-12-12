@@ -77,12 +77,12 @@ public static class StoreSetup
         return settings;
     }
 
-    public static async Task PrepareStoreAsync(this WebApplication app, StoreSettings settings)
+    public static async Task PrepareStoreAsync(this WebApplication app, StoreSettings settings, CancellationToken ct = default)
     {
         if (settings.Store.Equals("dynamodb", StringComparison.OrdinalIgnoreCase) && settings.DynamoDb.CreateTable)
         {
             var db = app.Services.GetRequiredService<IAmazonDynamoDB>();
-            await TableSetup.EnsureTableAsync(db, settings.DynamoDb.TableName);
+            await TableSetup.EnsureTableAsync(db, settings.DynamoDb.TableName, ct);
             app.Logger.LogInformation("Table {Table} is ready", settings.DynamoDb.TableName);
         }
         app.Logger.LogInformation("Using the {Store} seat store, holds last {Seconds}s", settings.Store, settings.HoldSeconds);

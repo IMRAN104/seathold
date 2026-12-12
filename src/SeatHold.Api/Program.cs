@@ -10,7 +10,7 @@ var settings = builder.Services.AddSeatStore(builder.Configuration);
 
 var app = builder.Build();
 
-await app.PrepareStoreAsync(settings);
+await app.PrepareStoreAsync(settings, app.Lifetime.ApplicationStopping);
 app.UseApiErrorHandler();
 app.MapGet("/", () => Results.Text("SeatHold is up. Try GET /events/{id}/seats\n"));
 app.MapSeatHold();
