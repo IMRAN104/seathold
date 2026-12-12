@@ -10,4 +10,23 @@ public sealed class SeatHoldOptions
 
     // Default 10 for flash sales, capped at MaxSeatsLimit.
     public int MaxSeatsPerHold { get; set; } = 10;
+
+    public static SeatHoldOptions ValidateAndCopy(SeatHoldOptions? options, string paramName = "options")
+    {
+        var resolved = options ?? new SeatHoldOptions();
+        if (resolved.HoldDuration <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(paramName, resolved.HoldDuration, "HoldDuration must be positive.");
+        }
+        if (resolved.MaxSeatsPerHold is < 1 or > MaxSeatsLimit)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName, resolved.MaxSeatsPerHold, $"MaxSeatsPerHold must be 1 to {MaxSeatsLimit}.");
+        }
+        return new SeatHoldOptions
+        {
+            HoldDuration = resolved.HoldDuration,
+            MaxSeatsPerHold = resolved.MaxSeatsPerHold,
+        };
+    }
 }

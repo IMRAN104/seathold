@@ -62,21 +62,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         _table = tableName;
         _clock = clock;
         _log = log;
-        var resolved = options ?? new SeatHoldOptions();
-        if (resolved.HoldDuration <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(options), resolved.HoldDuration, "HoldDuration must be positive.");
-        }
-        if (resolved.MaxSeatsPerHold is < 1 or > SeatHoldOptions.MaxSeatsLimit)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(options), resolved.MaxSeatsPerHold, $"MaxSeatsPerHold must be 1 to {SeatHoldOptions.MaxSeatsLimit}.");
-        }
-        _options = new SeatHoldOptions
-        {
-            HoldDuration = resolved.HoldDuration,
-            MaxSeatsPerHold = resolved.MaxSeatsPerHold,
-        };
+        _options = SeatHoldOptions.ValidateAndCopy(options);
     }
 
     public async Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
