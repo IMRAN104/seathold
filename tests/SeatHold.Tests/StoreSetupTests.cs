@@ -1,6 +1,6 @@
+using System.Text;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
-using Amazon.Runtime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http.Features;
@@ -55,7 +55,7 @@ public sealed class StoreSetupTests
     public async Task Table_preparation_runs_after_lifetime_registration_and_before_server_starts()
     {
         var events = new List<string>();
-        using var db = new StartupDynamoClient
+        using var db = new StubDynamoClient
         {
             OnDescribeTable = (_, _) =>
             {
@@ -89,7 +89,7 @@ public sealed class StoreSetupTests
     {
         var enteredPrepare = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var serverStarted = false;
-        using var db = new StartupDynamoClient
+        using var db = new StubDynamoClient
         {
             OnDescribeTable = async (_, ct) =>
             {
@@ -108,6 +108,28 @@ public sealed class StoreSetupTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.False(serverStarted);
+    }
+
+    [Fact]
+    public void Null_json_store_name_stops_startup_without_null_reference()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("""{"SeatHold":{"Store":null}}"""));
+        var config = new ConfigurationBuilder().AddJsonStream(stream).Build();
+
+        var error = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddSeatStore(config));
+        Assert.Contains("SeatHold:Store", error.Message);
+    }
+
+    [Fact]
+    public void Null_json_dynamodb_section_falls_back_to_defaults()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("""{"SeatHold":{"Store":"DynamoDb","DynamoDb":null}}"""));
+        var config = new ConfigurationBuilder().AddJsonStream(stream).Build();
+
+        var settings = new ServiceCollection().AddSeatStore(config);
+
+        Assert.NotNull(settings.DynamoDb);
+        Assert.Equal("seathold", settings.DynamoDb.TableName);
     }
 
     private static WebApplication BuildDynamoApp(
@@ -163,21 +185,5 @@ public sealed class StoreSetupTests
         public void Dispose()
         {
         }
-    }
-
-    private sealed class StartupDynamoClient() : AmazonDynamoDBClient(
-        new BasicAWSCredentials("local", "local"),
-        new AmazonDynamoDBConfig { ServiceURL = "http://localhost:1", AuthenticationRegion = "us-east-1" })
-    {
-        public Func<string, CancellationToken, Task<DescribeTableResponse>>? OnDescribeTable { get; init; }
-
-        public Func<DescribeTimeToLiveRequest, CancellationToken, Task<DescribeTimeToLiveResponse>>? OnDescribeTtl { get; init; }
-
-        public override Task<DescribeTableResponse> DescribeTableAsync(string tableName, CancellationToken cancellationToken = default) =>
-            (OnDescribeTable ?? throw new InvalidOperationException("unexpected DescribeTableAsync"))(tableName, cancellationToken);
-
-        public override Task<DescribeTimeToLiveResponse> DescribeTimeToLiveAsync(
-            DescribeTimeToLiveRequest request, CancellationToken cancellationToken = default) =>
-            (OnDescribeTtl ?? throw new InvalidOperationException("unexpected DescribeTimeToLiveAsync"))(request, cancellationToken);
     }
 }

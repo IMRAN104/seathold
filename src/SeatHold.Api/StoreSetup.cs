@@ -42,6 +42,7 @@ public static class StoreSetup
     public static StoreSettings AddSeatStore(this IServiceCollection services, IConfiguration config)
     {
         var settings = config.GetSection("SeatHold").Get<StoreSettings>() ?? new StoreSettings();
+        settings.DynamoDb ??= new DynamoSettings();
         Check(settings);
         var options = new SeatHoldOptions
         {
@@ -53,7 +54,7 @@ public static class StoreSetup
         services.AddSingleton(options);
         services.AddSingleton(TimeProvider.System);
 
-        switch (settings.Store.ToLowerInvariant())
+        switch ((settings.Store ?? "").ToLowerInvariant())
         {
             case "inmemory":
                 services.AddSingleton<ISeatStore>(sp => new InMemorySeatStore(sp.GetRequiredService<TimeProvider>(), options));

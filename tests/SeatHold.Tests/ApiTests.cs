@@ -10,18 +10,25 @@ using SeatHold.Core;
 namespace SeatHold.Tests;
 
 /// <summary>HTTP status codes and bodies over the in-memory store, with a fake clock.</summary>
-public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>, IDisposable
 {
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 6, 1, 18, 0, 0, TimeSpan.Zero));
     private readonly WebApplicationFactory<Program> _factory;
+    private readonly WebApplicationFactory<Program> _host;
     private readonly HttpClient _http;
 
     public ApiTests(WebApplicationFactory<Program> factory)
     {
         _factory = factory;
         // A fresh host per test, so every test gets its own store and clock.
-        _http = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(_clock)))
-            .CreateClient();
+        _host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(_clock)));
+        _http = _host.CreateClient();
+    }
+
+    public void Dispose()
+    {
+        _http.Dispose();
+        _host.Dispose();
     }
 
     [Fact]
@@ -220,6 +227,120 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var text = await response.Content.ReadAsStringAsync();
         Assert.Contains("SeatHold is up", text);
+    }
+
+    [Fact]
+    public async Task Busy_store_is_503_with_retry_after()
+    {
+        using var host = _factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<ISeatStore>(new StubSeatStore
+            {
+                OnConfirm = (_, _) => throw new SeatStoreBusyException("contended"),
+            })));
+        using var client = host.CreateClient();
+
+        var request = new HttpRequestMessage(HttpMethod.Post, "/holds/h1/confirm");
+        request.Headers.Add("Idempotency-Key", "pay-1");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("1", response.Headers.GetValues("Retry-After").Single());
+        Assert.Equal("busy", await ErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Unexpected_hold_outcome_is_500()
+    {
+        using var host = _factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<ISeatStore>(new StubSeatStore
+            {
+                OnTryHold = (_, _) => Task.FromResult(new HoldResult((HoldOutcome)99, null, [])),
+            })));
+        using var client = host.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/events/gig/holds", new { seats = new[] { "A-1" } });
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("internal_error", await ErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Unexpected_confirm_outcome_is_500()
+    {
+        using var host = _factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<ISeatStore>(new StubSeatStore
+            {
+                OnConfirm = (_, _) => Task.FromResult(new ConfirmResult((ConfirmOutcome)99, null)),
+            })));
+        using var client = host.CreateClient();
+
+        var request = new HttpRequestMessage(HttpMethod.Post, "/holds/h1/confirm");
+        request.Headers.Add("Idempotency-Key", "pay-1");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("internal_error", await ErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Unexpected_release_outcome_is_500()
+    {
+        using var host = _factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<ISeatStore>(new StubSeatStore
+            {
+                OnRelease = _ => Task.FromResult((ReleaseOutcome)99),
+            })));
+        using var client = host.CreateClient();
+
+        var response = await client.DeleteAsync("/holds/h1");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("internal_error", await ErrorAsync(response));
+    }
+
+    [Theory]
+    [InlineData("POST", "/events/gig/holds", "null")]
+    [InlineData("POST", "/events/gig/holds", "")]
+    [InlineData("PUT", "/events/gig", "null")]
+    [InlineData("PUT", "/events/gig", "")]
+    public async Task Null_or_empty_json_body_is_400_with_api_error_shape(string method, string path, string body)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+        };
+
+        var response = await _http.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("bad_request", await ErrorAsync(response));
+    }
+
+    private sealed class StubSeatStore : ISeatStore
+    {
+        public Func<string, IReadOnlyList<string>, Task<HoldResult>>? OnTryHold { get; init; }
+
+        public Func<string, string, Task<ConfirmResult>>? OnConfirm { get; init; }
+
+        public Func<string, Task<ReleaseOutcome>>? OnRelease { get; init; }
+
+        public Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<HoldResult> TryHoldAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default) =>
+            (OnTryHold ?? throw new NotSupportedException())(eventId, seatIds);
+
+        public Task<ConfirmResult> ConfirmAsync(string holdId, string idempotencyKey, CancellationToken ct = default) =>
+            (OnConfirm ?? throw new NotSupportedException())(holdId, idempotencyKey);
+
+        public Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default) =>
+            (OnRelease ?? throw new NotSupportedException())(holdId);
+
+        public Task<IReadOnlyList<Seat>> GetSeatMapAsync(string eventId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<int> SweepExpiredHoldsAsync(CancellationToken ct = default) =>
+            Task.FromResult(0);
     }
 
     private sealed class FailingSeatStore : ISeatStore

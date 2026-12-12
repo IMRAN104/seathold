@@ -2,7 +2,7 @@ using SeatHold.Core;
 
 namespace SeatHold.Tests;
 
-public class SeatIdsTests
+public sealed class SeatIdsTests
 {
     [Theory]
     [InlineData("A-1", true)]
