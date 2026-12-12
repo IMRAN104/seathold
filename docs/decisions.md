@@ -80,7 +80,7 @@ This document explains the major architectural choices in SeatHold, the alternat
 - **Alternatives rejected**:
   - Testing only against DynamoDB Local: slows local iteration and blocks developers without Java or Docker.
   - Using `Task.Delay` in expiry tests: makes tests slow and timing-flaky.
-- **Trade-off**: Maintaining two store implementations requires keeping edge-case behavior aligned (such as validation order, options snapshotting, and mixed taken/unknown seat precedence). In return, 166 tests run in seconds with zero external services, and `FakeTimeProvider` tests exact millisecond expiry boundaries deterministically.
+- **Trade-off**: Maintaining two store implementations requires keeping edge-case behavior aligned (such as validation order, options snapshotting, and mixed taken/unknown seat precedence). In return, the 166 non-DynamoDB-Local cases run with zero external services (about 30 seconds in the last run, on a shared VM), and `FakeTimeProvider` tests exact millisecond expiry boundaries deterministically.
 
 ## Startup table bootstrap in `IHostedLifecycleService.StartingAsync`
 
