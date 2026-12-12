@@ -94,6 +94,24 @@ public static class StoreSetup
             throw new InvalidOperationException(
                 $"SeatHold:MaxSeatsPerHold is {settings.MaxSeatsPerHold}, it has to be 1 to {MaxSeatsLimit}");
         }
+        if (string.Equals(settings.Store, "dynamodb", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(settings.DynamoDb.TableName))
+            {
+                throw new InvalidOperationException("SeatHold:DynamoDb:TableName must not be empty");
+            }
+            if (string.IsNullOrWhiteSpace(settings.DynamoDb.Region))
+            {
+                throw new InvalidOperationException("SeatHold:DynamoDb:Region must not be empty");
+            }
+            if (!string.IsNullOrEmpty(settings.DynamoDb.ServiceUrl) &&
+                (!Uri.TryCreate(settings.DynamoDb.ServiceUrl, UriKind.Absolute, out var uri) ||
+                 uri.Scheme is not ("http" or "https")))
+            {
+                throw new InvalidOperationException(
+                    $"SeatHold:DynamoDb:ServiceUrl '{settings.DynamoDb.ServiceUrl}' must be an http or https URL");
+            }
+        }
     }
 
     private static AmazonDynamoDBClient CreateClient(DynamoSettings settings)

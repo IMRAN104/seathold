@@ -40,4 +40,50 @@ public sealed class SeatIdsTests
 
         Assert.Equal(["A-2", "A-10", "B-1", "Z-3", "AA-1"], sorted);
     }
+
+    [Fact]
+    public void Event_id_and_idempotency_key_length_boundaries()
+    {
+        Assert.True(SeatIds.IsValidEventId(new string('a', 64)));
+        Assert.False(SeatIds.IsValidEventId(new string('a', 65)));
+
+        Assert.True(HoldRequestRules.IsValidIdempotencyKey(new string('k', 128)));
+        Assert.False(HoldRequestRules.IsValidIdempotencyKey(new string('k', 129)));
+        Assert.False(HoldRequestRules.IsValidIdempotencyKey("   "));
+        Assert.False(HoldRequestRules.IsValidIdempotencyKey(null));
+    }
+
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(702, 1)]
+    [InlineData(0, 0)]
+    [InlineData(0, 1000)]
+    public void Make_rejects_out_of_range_row_or_seat_number(int rowIndex, int number) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => SeatIds.Make(rowIndex, number));
+
+    [Fact]
+    public void Make_accepts_upper_bounds() =>
+        Assert.Equal("ZZ-999", SeatIds.Make(701, 999));
+
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(703, 1)]
+    [InlineData(1, -1)]
+    [InlineData(1, 1000)]
+    public void Grid_rejects_out_of_range_dimensions(int rows, int seatsPerRow) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => SeatIds.Grid(rows, seatsPerRow));
+
+    [Theory]
+    [InlineData("A1")]
+    [InlineData("-1")]
+    [InlineData("A-")]
+    public void RowOf_and_NumberOf_reject_missing_or_edge_dash(string badId)
+    {
+        Assert.Throws<ArgumentException>(() => SeatIds.RowOf(badId));
+        Assert.Throws<ArgumentException>(() => SeatIds.NumberOf(badId));
+    }
+
+    [Fact]
+    public void NumberOf_rejects_non_numeric_suffix() =>
+        Assert.Throws<ArgumentException>(() => SeatIds.NumberOf("A-abc"));
 }

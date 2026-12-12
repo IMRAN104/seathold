@@ -136,6 +136,29 @@ public abstract partial class SeatStoreContract
     }
 
     [Fact]
+    public async Task Single_unknown_seat_returns_unknown_seats()
+    {
+        var eventId = await SeedAsync(1, 2);
+
+        var result = await Store.TryHoldAsync(eventId, ["Z-99"]);
+
+        Assert.Equal(HoldOutcome.UnknownSeats, result.Outcome);
+        Assert.Equal(["Z-99"], result.FailedSeats);
+    }
+
+    [Fact]
+    public async Task Mixed_taken_and_unknown_seats_reports_unknown_seats()
+    {
+        var eventId = await SeedAsync(1, 2);
+        await HoldAsync(eventId, "A-1");
+
+        var result = await Store.TryHoldAsync(eventId, ["A-1", "Z-99"]);
+
+        Assert.Equal(HoldOutcome.UnknownSeats, result.Outcome);
+        Assert.Equal(["Z-99"], result.FailedSeats);
+    }
+
+    [Fact]
     public async Task Bad_seat_lists_are_rejected_before_touching_storage()
     {
         var eventId = await SeedAsync(1, 12);

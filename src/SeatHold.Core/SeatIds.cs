@@ -7,6 +7,8 @@ namespace SeatHold.Core;
 public static partial class SeatIds
 {
     public const int MaxEventIdLength = 64;
+    private const int MaxRows = 26 * 27;
+    private const int MaxSeatNumber = 999;
 
     [GeneratedRegex(@"^(?<row>[A-Z]{1,2})-(?<num>[1-9][0-9]{0,2})\z")]
     private static partial Regex Pattern();
@@ -18,11 +20,27 @@ public static partial class SeatIds
 
     public static bool IsValidEventId(string? eventId) => eventId is not null && EventPattern().IsMatch(eventId);
 
-    public static string Make(int rowIndex, int number) => $"{RowName(rowIndex)}-{number}";
+    public static string Make(int rowIndex, int number)
+    {
+        if (number is < 1 or > MaxSeatNumber)
+        {
+            throw new ArgumentOutOfRangeException(nameof(number), number, $"seat number must be 1 to {MaxSeatNumber}");
+        }
+        return $"{RowName(rowIndex)}-{number}";
+    }
 
     /// <summary>A rectangular hall: rows A, B, C... each with seats 1..seatsPerRow.</summary>
     public static IReadOnlyList<string> Grid(int rows, int seatsPerRow)
     {
+        if (rows is < 0 or > MaxRows)
+        {
+            throw new ArgumentOutOfRangeException(nameof(rows), rows, $"rows must be 0 to {MaxRows}");
+        }
+        if (seatsPerRow is < 0 or > MaxSeatNumber)
+        {
+            throw new ArgumentOutOfRangeException(nameof(seatsPerRow), seatsPerRow, $"seatsPerRow must be 0 to {MaxSeatNumber}");
+        }
+
         var ids = new List<string>(rows * seatsPerRow);
         for (var r = 0; r < rows; r++)
         {
@@ -36,10 +54,26 @@ public static partial class SeatIds
 
     // Only called on ids that already passed IsValid, so a plain split is
     // enough. The seat map sorts with these on every read, so no regex here.
-    public static string RowOf(string seatId) => seatId[..seatId.IndexOf('-')];
+    public static string RowOf(string seatId) => seatId[..DashIndex(seatId)];
 
-    public static int NumberOf(string seatId) =>
-        int.Parse(seatId.AsSpan(seatId.IndexOf('-') + 1), CultureInfo.InvariantCulture);
+    public static int NumberOf(string seatId)
+    {
+        var dash = DashIndex(seatId);
+        return int.TryParse(seatId.AsSpan(dash + 1), CultureInfo.InvariantCulture, out var num)
+            ? num
+            : throw new ArgumentException($"'{seatId}' is not a seat id", nameof(seatId));
+    }
+
+    private static int DashIndex(string seatId)
+    {
+        ArgumentNullException.ThrowIfNull(seatId);
+        var dash = seatId.IndexOf('-');
+        if (dash <= 0 || dash == seatId.Length - 1)
+        {
+            throw new ArgumentException($"'{seatId}' is not a seat id", nameof(seatId));
+        }
+        return dash;
+    }
 
     // Sort so A-2 comes before A-10, and row Z before row AA.
     public static IComparer<string> Order { get; } = Comparer<string>.Create((a, b) =>
@@ -52,7 +86,7 @@ public static partial class SeatIds
 
     private static string RowName(int index)
     {
-        if (index is < 0 or >= 26 * 27)
+        if (index is < 0 or >= MaxRows)
         {
             throw new ArgumentOutOfRangeException(nameof(index), index, "row index has to fit in two letters");
         }

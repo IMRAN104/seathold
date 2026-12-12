@@ -1,4 +1,6 @@
 using SeatHold.Core;
+using SeatHold.DynamoDb;
+using SeatHold.InMemory;
 
 namespace SeatHold.Tests;
 
@@ -48,5 +50,38 @@ public sealed class CoreTests
         Assert.Throws<ArgumentNullException>(() => HoldResult.Unknown(null!));
         Assert.Throws<ArgumentNullException>(() => ConfirmResult.New(null!));
         Assert.Throws<ArgumentNullException>(() => ConfirmResult.Replay(null!));
+    }
+
+    [Fact]
+    public void Held_seat_with_null_expiry_stays_held_in_AsSeenAt()
+    {
+        var seat = new Seat("gig", "A-1", SeatStatus.Held, "h1", null, 1);
+
+        Assert.Equal(seat, seat.AsSeenAt(DateTimeOffset.UnixEpoch));
+        Assert.False(seat.IsHeldAt(DateTimeOffset.UnixEpoch));
+        Assert.False(seat.IsClaimableAt(DateTimeOffset.UnixEpoch));
+    }
+
+    [Fact]
+    public void Store_constructors_reject_invalid_dependencies_and_options()
+    {
+        Assert.Throws<ArgumentNullException>(() => new InMemorySeatStore(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new InMemorySeatStore(TimeProvider.System, new SeatHoldOptions { HoldDuration = TimeSpan.Zero }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new InMemorySeatStore(TimeProvider.System, new SeatHoldOptions { MaxSeatsPerHold = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new InMemorySeatStore(TimeProvider.System, new SeatHoldOptions { MaxSeatsPerHold = SeatHoldOptions.MaxSeatsLimit + 1 }));
+
+        using var client = new StubDynamoClient();
+        Assert.Throws<ArgumentNullException>(() => new DynamoDbSeatStore(null!, "seathold", TimeProvider.System));
+        Assert.Throws<ArgumentNullException>(() => new DynamoDbSeatStore(client, "seathold", null!));
+        Assert.Throws<ArgumentException>(() => new DynamoDbSeatStore(client, "   ", TimeProvider.System));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new DynamoDbSeatStore(client, "seathold", TimeProvider.System, new SeatHoldOptions { HoldDuration = TimeSpan.FromSeconds(-1) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new DynamoDbSeatStore(client, "seathold", TimeProvider.System, new SeatHoldOptions { MaxSeatsPerHold = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new DynamoDbSeatStore(client, "seathold", TimeProvider.System, new SeatHoldOptions { MaxSeatsPerHold = SeatHoldOptions.MaxSeatsLimit + 1 }));
     }
 }

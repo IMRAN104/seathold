@@ -19,8 +19,18 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public InMemorySeatStore(TimeProvider clock, SeatHoldOptions? options = null)
     {
+        ArgumentNullException.ThrowIfNull(clock);
         _clock = clock;
         var resolved = options ?? new SeatHoldOptions();
+        if (resolved.HoldDuration <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), resolved.HoldDuration, "HoldDuration must be positive.");
+        }
+        if (resolved.MaxSeatsPerHold is < 1 or > SeatHoldOptions.MaxSeatsLimit)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options), resolved.MaxSeatsPerHold, $"MaxSeatsPerHold must be 1 to {SeatHoldOptions.MaxSeatsLimit}.");
+        }
         _options = new SeatHoldOptions
         {
             HoldDuration = resolved.HoldDuration,

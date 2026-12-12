@@ -153,6 +153,7 @@ public abstract partial class SeatStoreContract
         var key = NewKey();
         var first = await Store.ConfirmAsync(one.HoldId, key);
         var retry = await Store.ConfirmAsync(one.HoldId, key);
-        Assert.Equal(first.Order!.ConfirmedAt, retry.Order!.ConfirmedAt);
+        Assert.Equal(0, first.Order!.ConfirmedAt.Ticks % TimeSpan.TicksPerMillisecond);
+        Assert.Equal(first.Order.ConfirmedAt, retry.Order!.ConfirmedAt);
     }
 }

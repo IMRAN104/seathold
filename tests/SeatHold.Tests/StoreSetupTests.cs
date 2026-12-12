@@ -52,6 +52,40 @@ public sealed class StoreSetupTests
     }
 
     [Fact]
+    public void Minimum_valid_startup_boundaries_are_accepted()
+    {
+        var settings = AddStore(new()
+        {
+            ["SeatHold:HoldSeconds"] = "1",
+            ["SeatHold:SweepSeconds"] = "1",
+            ["SeatHold:MaxSeatsPerHold"] = "1",
+        });
+
+        Assert.Equal(1, settings.HoldSeconds);
+        Assert.Equal(1, settings.SweepSeconds);
+        Assert.Equal(1, settings.MaxSeatsPerHold);
+    }
+
+    [Theory]
+    [InlineData("   ", "us-east-1", null, "TableName")]
+    [InlineData("seathold", "   ", null, "Region")]
+    [InlineData("seathold", "us-east-1", "not-a-uri", "ServiceUrl")]
+    [InlineData("seathold", "us-east-1", "ftp://localhost:8000", "ServiceUrl")]
+    public void Bad_dynamodb_settings_stop_startup(string tableName, string region, string? serviceUrl, string expectedField)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["SeatHold:Store"] = "DynamoDb",
+            ["SeatHold:DynamoDb:TableName"] = tableName,
+            ["SeatHold:DynamoDb:Region"] = region,
+            ["SeatHold:DynamoDb:ServiceUrl"] = serviceUrl,
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() => AddStore(values));
+        Assert.Contains(expectedField, error.Message);
+    }
+
+    [Fact]
     public async Task Table_preparation_runs_after_lifetime_registration_and_before_server_starts()
     {
         var events = new List<string>();

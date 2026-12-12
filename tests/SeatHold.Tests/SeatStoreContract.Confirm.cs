@@ -97,6 +97,13 @@ public abstract partial class SeatStoreContract
     }
 
     [Fact]
+    public async Task Null_hold_id_is_rejected_by_confirm_and_release()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.ConfirmAsync(null!, NewKey()));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.ReleaseAsync(null!));
+    }
+
+    [Fact]
     public async Task Sold_seats_cannot_be_released()
     {
         var eventId = await SeedAsync(1, 2);
