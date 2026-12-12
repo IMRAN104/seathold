@@ -244,6 +244,33 @@ public sealed class DynamoDbInternalTests
         Assert.NotNull(store);
     }
 
+    [Fact]
+    public async Task Oversized_or_empty_hold_id_returns_not_found_without_querying_hold_key()
+    {
+        var seenKeys = new List<string>();
+        var existingOrder = new Order("ord-1", "used-key", "h1", "gig", ["A-1"], _clock.GetUtcNow());
+        using var client = new StubDynamoClient
+        {
+            OnGetItem = req =>
+            {
+                var pk = req.Key["PK"].S;
+                seenKeys.Add(pk);
+                return pk == "ORDER#used-key"
+                    ? new GetItemResponse { Item = Items.NewOrder(existingOrder) }
+                    : new GetItemResponse();
+            },
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+        var oversized = new string('x', 3000);
+
+        Assert.Equal(ConfirmOutcome.HoldNotFound, (await store.ConfirmAsync(oversized, "fresh-key")).Outcome);
+        Assert.Equal(ConfirmOutcome.HoldNotFound, (await store.ConfirmAsync("", "fresh-key")).Outcome);
+        Assert.Equal(ConfirmOutcome.KeyReused, (await store.ConfirmAsync(oversized, "used-key")).Outcome);
+        Assert.Equal(ReleaseOutcome.HoldNotFound, await store.ReleaseAsync(oversized));
+        Assert.Equal(ReleaseOutcome.HoldNotFound, await store.ReleaseAsync(""));
+        Assert.DoesNotContain(seenKeys, k => k.StartsWith(Items.HoldPrefix, StringComparison.Ordinal));
+    }
+
     private static Dictionary<string, AttributeValue> MutateSeat(Action<Dictionary<string, AttributeValue>> mutate)
     {
         var item = Items.NewSeat("gig", "A-1");

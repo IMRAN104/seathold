@@ -28,7 +28,7 @@ public sealed partial class DynamoDbSeatStore
                     : ConfirmResult.Failed(ConfirmOutcome.KeyReused);
             }
 
-            if (await GetAsync(HoldKey(holdId), ct) is not { } holdItem)
+            if (!HoldRequestRules.IsValidHoldId(holdId) || await GetAsync(HoldKey(holdId), ct) is not { } holdItem)
             {
                 return ConfirmResult.Failed(ConfirmOutcome.HoldNotFound);
             }
@@ -84,7 +84,8 @@ public sealed partial class DynamoDbSeatStore
     public async Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(holdId);
-        if (await GetAsync(HoldKey(holdId), ct) is not { } holdItem)
+        ct.ThrowIfCancellationRequested();
+        if (!HoldRequestRules.IsValidHoldId(holdId) || await GetAsync(HoldKey(holdId), ct) is not { } holdItem)
         {
             return ReleaseOutcome.HoldNotFound;
         }

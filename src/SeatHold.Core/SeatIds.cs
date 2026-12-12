@@ -100,6 +100,12 @@ public static partial class SeatIds
 public static class HoldRequestRules
 {
     public const int MaxIdempotencyKeyLength = 128;
+    public const int MaxHoldIdLength = 128;
+
+    // Hold ids are 32-char GUIDs; bounding length keeps DynamoDB partition keys
+    // well below its 2048-byte limit when callers pass arbitrary ids.
+    public static bool IsValidHoldId(string? holdId) =>
+        !string.IsNullOrEmpty(holdId) && holdId.Length <= MaxHoldIdLength;
 
     // Payment providers send keys of all shapes; we only care that they are
     // short enough to sit in a DynamoDB key comfortably.
