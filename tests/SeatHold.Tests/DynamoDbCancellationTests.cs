@@ -158,6 +158,78 @@ public sealed class DynamoDbCancellationTests
         await Assert.ThrowsAsync<InvalidDataException>(() => store.GetSeatMapAsync("gig"));
     }
 
+    [Fact]
+    public async Task Release_after_conflicts_rereads_hold_and_reports_already_sold()
+    {
+        var reads = 0;
+        using var client = new StubDynamoClient
+        {
+            OnGetItem = _ =>
+            {
+                reads++;
+                var item = ActiveHoldItem("h1", "gig", ["A-1"]);
+                if (reads > 1)
+                {
+                    item["state"] = new("CONFIRMED");
+                }
+                return new GetItemResponse { Item = item };
+            },
+            OnTransactWrite = _ => throw new TransactionConflictException("conflict"),
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+
+        var outcome = await store.ReleaseAsync("h1");
+
+        Assert.Equal(ReleaseOutcome.AlreadySold, outcome);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public async Task Release_after_conflicts_rereads_hold_and_reports_not_found()
+    {
+        var reads = 0;
+        using var client = new StubDynamoClient
+        {
+            OnGetItem = _ =>
+            {
+                reads++;
+                return new GetItemResponse { Item = reads == 1 ? ActiveHoldItem("h1", "gig", ["A-1"]) : [] };
+            },
+            OnTransactWrite = _ => throw new TransactionConflictException("conflict"),
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+
+        var outcome = await store.ReleaseAsync("h1");
+
+        Assert.Equal(ReleaseOutcome.HoldNotFound, outcome);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public async Task Release_after_conflicts_still_active_throws_busy()
+    {
+        var reads = 0;
+        var attempts = 0;
+        using var client = new StubDynamoClient
+        {
+            OnGetItem = _ =>
+            {
+                reads++;
+                return new GetItemResponse { Item = ActiveHoldItem("h1", "gig", ["A-1"]) };
+            },
+            OnTransactWrite = _ =>
+            {
+                attempts++;
+                throw new TransactionConflictException("conflict");
+            },
+        };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+
+        await Assert.ThrowsAsync<SeatStoreBusyException>(() => store.ReleaseAsync("h1"));
+        Assert.Equal(2, reads);
+        Assert.Equal(12, attempts);
+    }
+
     private Dictionary<string, AttributeValue> ActiveHoldItem(string holdId, string eventId, IReadOnlyList<string> seats) => new()
     {
         ["PK"] = new($"HOLD#{holdId}"),

@@ -131,8 +131,22 @@ public sealed partial class DynamoDbSeatStore
             catch (Exception ex) when (Conflicts.IsConflict(ex))
             {
                 lastConflict = ex;
-                await Conflicts.BackoffAsync(attempt, ct);
+                if (attempt < ConfirmAttempts)
+                {
+                    await Conflicts.BackoffAsync(attempt, ct);
+                }
             }
+        }
+
+        // One final read in case a confirm or another release finished while
+        // the last attempt was conflicting.
+        if (await GetAsync(HoldKey(holdId), ct) is not { } current)
+        {
+            return ReleaseOutcome.HoldNotFound;
+        }
+        if (ToHold(current).State == HoldState.Confirmed)
+        {
+            return ReleaseOutcome.AlreadySold;
         }
 
         // Nothing was written, so the hold is still there to release again.
