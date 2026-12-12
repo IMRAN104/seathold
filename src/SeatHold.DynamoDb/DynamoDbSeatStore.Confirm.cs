@@ -109,8 +109,7 @@ public sealed partial class DynamoDbSeatStore
             }
             catch (TransactionCanceledException cancelled) when (Conflicts.HasConditionFailure(cancelled))
             {
-                var reasons = cancelled.CancellationReasons;
-                if (reasons[0].Code == "ConditionalCheckFailed")
+                if (Conflicts.ReasonAt(cancelled, 0)?.Code == "ConditionalCheckFailed")
                 {
                     // A confirm or another release got to the hold row first.
                     return await GetAsync(HoldKey(holdId), ct) is { } item && ToHold(item).State == HoldState.Confirmed
@@ -120,7 +119,13 @@ public sealed partial class DynamoDbSeatStore
 
                 // These seats are no longer ours: the hold lapsed and the
                 // sweeper or another buyer took them. Leave them alone.
-                var gone = seats.Where((_, i) => reasons[i + 1].Code == "ConditionalCheckFailed").ToHashSet();
+                var gone = seats
+                    .Where((_, i) => Conflicts.ReasonAt(cancelled, i + 1)?.Code == "ConditionalCheckFailed")
+                    .ToHashSet();
+                if (gone.Count == 0)
+                {
+                    throw new InvalidDataException("Release transaction failed a condition without naming a hold or seat.", cancelled);
+                }
                 seats.RemoveAll(gone.Contains);
             }
             catch (Exception ex) when (Conflicts.IsConflict(ex))

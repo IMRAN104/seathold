@@ -255,13 +255,17 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
             var missing = new List<string>();
             for (var i = 0; i < seatIds.Count; i++)
             {
-                var reason = cancelled.CancellationReasons[i];
-                if (reason.Code == "ConditionalCheckFailed")
+                var reason = Conflicts.ReasonAt(cancelled, i);
+                if (reason?.Code == "ConditionalCheckFailed")
                 {
                     (reason.Item is { Count: > 0 } ? taken : missing).Add(seatIds[i]);
                 }
             }
-            return missing.Count > 0 ? HoldResult.Unknown(missing) : HoldResult.Taken(taken);
+            if (missing.Count > 0)
+            {
+                return HoldResult.Unknown(missing);
+            }
+            return taken.Count > 0 ? HoldResult.Taken(taken) : HoldResult.Taken(seatIds);
         }
     }
 

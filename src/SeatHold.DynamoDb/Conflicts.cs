@@ -39,11 +39,16 @@ internal static class Conflicts
     /// </summary>
     public static IReadOnlyList<string> SeatsIn(Exception conflict, IReadOnlyList<string> seatIds)
     {
-        var contended = conflict is TransactionCanceledException { CancellationReasons: { } reasons }
-            ? seatIds.Where((_, i) => i < reasons.Count && reasons[i].Code == "TransactionConflict").ToList()
+        var contended = conflict is TransactionCanceledException cancelled
+            ? seatIds.Where((_, i) => ReasonAt(cancelled, i)?.Code == "TransactionConflict").ToList()
             : [];
         return contended.Count > 0 ? contended : seatIds;
     }
+
+    public static CancellationReason? ReasonAt(TransactionCanceledException ex, int index) =>
+        ex.CancellationReasons is { } reasons && (uint)index < (uint)reasons.Count
+            ? reasons[index]
+            : null;
 
     public static bool HasConditionFailure(TransactionCanceledException ex) =>
         ex.CancellationReasons?.Any(r => r.Code == "ConditionalCheckFailed") == true;
