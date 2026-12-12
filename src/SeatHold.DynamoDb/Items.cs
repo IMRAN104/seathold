@@ -83,9 +83,12 @@ internal static class Items
             Sold => SeatStatus.Sold,
             var other => throw new InvalidDataException($"seat {eventId}/{seatId} has status '{other}'"),
         };
+        var holdExpiresAt = status == SeatStatus.Held
+            ? Time(Require(item, "holdExpiresAt"), "holdExpiresAt")
+            : item.TryGetValue("holdExpiresAt", out var e) ? Time(e, "holdExpiresAt") : (DateTimeOffset?)null;
         return new Seat(eventId, seatId, status,
             item.TryGetValue("holdId", out var h) ? h.S : null,
-            item.TryGetValue("holdExpiresAt", out var e) ? Time(e, "holdExpiresAt") : null,
+            holdExpiresAt,
             Long(Require(item, "version"), "version"));
     }
 

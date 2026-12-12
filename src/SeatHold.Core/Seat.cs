@@ -33,7 +33,7 @@ public sealed record Seat(
     /// even if nothing has written the seat back yet.
     /// </summary>
     public Seat AsSeenAt(DateTimeOffset now) =>
-        Status == SeatStatus.Held && !IsHeldAt(now)
+        Status == SeatStatus.Held && HoldExpiresAt is { } expires && expires < now
             ? this with { Status = SeatStatus.Available, HoldId = null, HoldExpiresAt = null }
             : this;
 }

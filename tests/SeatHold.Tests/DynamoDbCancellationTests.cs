@@ -141,6 +141,23 @@ public sealed class DynamoDbCancellationTests
         await Assert.ThrowsAsync<InvalidDataException>(() => store.ReleaseAsync("h1"));
     }
 
+    [Fact]
+    public async Task Held_seat_without_expiry_throws_invalid_data()
+    {
+        var item = new Dictionary<string, AttributeValue>
+        {
+            ["PK"] = new("EVENT#gig"),
+            ["SK"] = new("SEAT#A-1"),
+            ["status"] = new("HELD"),
+            ["holdId"] = new("h1"),
+            ["version"] = new() { N = "1" },
+        };
+        using var client = new StubDynamoClient { OnQuery = _ => new QueryResponse { Items = [item] } };
+        var store = new DynamoDbSeatStore(client, "seathold", _clock);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.GetSeatMapAsync("gig"));
+    }
+
     private Dictionary<string, AttributeValue> ActiveHoldItem(string holdId, string eventId, IReadOnlyList<string> seats) => new()
     {
         ["PK"] = new($"HOLD#{holdId}"),
@@ -157,10 +174,15 @@ public sealed class DynamoDbCancellationTests
     {
         public Func<GetItemRequest, GetItemResponse>? OnGetItem { get; init; }
 
+        public Func<QueryRequest, QueryResponse>? OnQuery { get; init; }
+
         public Func<TransactWriteItemsRequest, TransactWriteItemsResponse>? OnTransactWrite { get; init; }
 
         public override Task<GetItemResponse> GetItemAsync(GetItemRequest request, CancellationToken cancellationToken = default) =>
             Task.FromResult((OnGetItem ?? throw new InvalidOperationException("unexpected GetItemAsync"))(request));
+
+        public override Task<QueryResponse> QueryAsync(QueryRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult((OnQuery ?? throw new InvalidOperationException("unexpected QueryAsync"))(request));
 
         public override Task<TransactWriteItemsResponse> TransactWriteItemsAsync(
             TransactWriteItemsRequest request, CancellationToken cancellationToken = default) =>
