@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using SeatHold.Core;
 
 namespace SeatHold.Tests;
 
@@ -12,10 +13,12 @@ namespace SeatHold.Tests;
 public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
 {
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 6, 1, 18, 0, 0, TimeSpan.Zero));
+    private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _http;
 
     public ApiTests(WebApplicationFactory<Program> factory)
     {
+        _factory = factory;
         // A fresh host per test, so every test gets its own store and clock.
         _http = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(_clock)))
             .CreateClient();
@@ -182,6 +185,52 @@ public sealed class ApiTests : IClassFixture<WebApplicationFactory<Program>>
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("bad_layout", await ErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Malformed_json_body_is_400_with_api_error_shape()
+    {
+        var response = await _http.PostAsync("/events/gig/holds",
+            new StringContent("{bad", System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("bad_request", await ErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Unexpected_store_failure_is_500_with_api_error_shape()
+    {
+        using var failingHost = _factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<ISeatStore>(new FailingSeatStore())));
+        using var client = failingHost.CreateClient();
+
+        var response = await client.GetAsync("/events/gig/seats");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("internal_error", body.GetProperty("error").GetString());
+        Assert.DoesNotContain("simulated store failure", body.GetProperty("message").GetString() ?? "");
+    }
+
+    private sealed class FailingSeatStore : ISeatStore
+    {
+        public Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default) =>
+            throw new InvalidOperationException("simulated store failure");
+
+        public Task<HoldResult> TryHoldAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default) =>
+            throw new InvalidOperationException("simulated store failure");
+
+        public Task<ConfirmResult> ConfirmAsync(string holdId, string idempotencyKey, CancellationToken ct = default) =>
+            throw new InvalidOperationException("simulated store failure");
+
+        public Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("simulated store failure");
+
+        public Task<IReadOnlyList<Seat>> GetSeatMapAsync(string eventId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("simulated store failure");
+
+        public Task<int> SweepExpiredHoldsAsync(CancellationToken ct = default) =>
+            Task.FromResult(0);
     }
 
     private static async Task<string?> ErrorAsync(HttpResponseMessage response) =>

@@ -5,11 +5,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase)));
+builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
 var settings = builder.Services.AddSeatStore(builder.Configuration);
 
 var app = builder.Build();
 
 await app.PrepareStoreAsync(settings);
+app.UseApiErrorHandler();
 app.MapGet("/", () => Results.Text("SeatHold is up. Try GET /events/{id}/seats\n"));
 app.MapSeatHold();
 

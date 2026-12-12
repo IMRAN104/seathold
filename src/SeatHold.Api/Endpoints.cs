@@ -7,6 +7,35 @@ public static class Endpoints
 {
     public const string IdempotencyHeader = "Idempotency-Key";
 
+    public static void UseApiErrorHandler(this WebApplication app)
+    {
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SeatHold.Api");
+        app.Use(async (context, next) =>
+        {
+            try
+            {
+                await next();
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                // Client disconnected before the response finished.
+            }
+            catch (BadHttpRequestException bad) when (!context.Response.HasStarted)
+            {
+                context.Response.Clear();
+                context.Response.StatusCode = bad.StatusCode;
+                await context.Response.WriteAsJsonAsync(new ApiError("bad_request", "malformed request"));
+            }
+            catch (Exception ex) when (!context.Response.HasStarted)
+            {
+                logger.LogError(ex, "Unhandled error serving {Method} {Path}", context.Request.Method, context.Request.Path);
+                context.Response.Clear();
+                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                await context.Response.WriteAsJsonAsync(new ApiError("internal_error", "unexpected server error"));
+            }
+        });
+    }
+
     public static void MapSeatHold(this WebApplication app)
     {
         var api = app.MapGroup("").AddEndpointFilter(async (context, next) =>
