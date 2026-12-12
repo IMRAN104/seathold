@@ -169,7 +169,7 @@ public sealed class DynamoDbInternalTests
                 return new UpdateItemResponse();
             },
         };
-        var store = new DynamoDbSeatStore(client, "seathold", _clock, options: null, log: logger);
+        var store = new DynamoDbSeatStore(client, "seathold", _clock, log: logger);
 
         var reset = await store.SweepExpiredHoldsAsync();
 
@@ -219,7 +219,7 @@ public sealed class DynamoDbInternalTests
             },
             OnPutItem = _ => throw new InvalidOperationException("hold save failed"),
         };
-        var store = new DynamoDbSeatStore(client, "seathold", _clock, options: null, log: logger);
+        var store = new DynamoDbSeatStore(client, "seathold", _clock, log: logger);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryHoldAsync("gig", ["A-1"]));
 

@@ -43,7 +43,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         IAmazonDynamoDB db,
         string tableName,
         TimeProvider clock,
-        SeatHoldOptions? options = null)
+        SeatHoldOptions? options)
         : this(db, tableName, clock, options, null)
     {
     }
@@ -52,8 +52,8 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         IAmazonDynamoDB db,
         string tableName,
         TimeProvider clock,
-        SeatHoldOptions? options,
-        ILogger<DynamoDbSeatStore>? log)
+        SeatHoldOptions? options = null,
+        ILogger<DynamoDbSeatStore>? log = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
