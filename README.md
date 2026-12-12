@@ -190,7 +190,7 @@ The DynamoDB Local throughput says nothing about real DynamoDB. DynamoDB Local i
 
 ### Tests
 
-98 tests: the store contract (36 cases) runs once against the in-memory store and once against DynamoDB Local, plus 17 API tests and 9 seat id tests. Without DynamoDB Local, `dotnet test` reports 62 passed and 36 skipped in about 5 seconds. Against DynamoDB Local all 98 pass; my last full run took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
+The test suite has 121 cases (counted as individual cases reported by `dotnet test`, with each `[Theory]` row counted separately): the 38-case store contract runs once against the in-memory store and once against DynamoDB Local, plus 2 DynamoDB-only conflict cases, 20 API cases, 9 seat id cases, 8 store setup cases, and 6 in-process DynamoDB unit cases. Without `SEATHOLD_DYNAMODB_URL`, `dotnet test` reports 81 passed and 40 skipped. With DynamoDB Local configured, all 121 cases run; an earlier full run of the original 98-case suite on a 4-core VM took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
 
 The headline case starts 500 buyers, parks them all on one gate, then opens it. Each walks the 50 seats in its own random order until it lands one. The test asserts exactly 50 winners, 450 losers, 50 distinct seats and a seat map where every seat carries its winner's hold id. It runs with three seeds. Other cases: 500 buyers on one seat, 300 overlapping pair and triple holds, 100 parallel confirms with one key, 20 parallel confirms with different keys, release racing confirm on the same hold, a full sale under load, a clock that starts half a millisecond into a tick, expiry at and just past the boundary, a late confirm after someone else claimed the seat, release of a lapsed hold, multi-seat rollback, and abandoned holds returning to the pool.
 
@@ -242,7 +242,7 @@ src/SeatHold.InMemory    same rules under a lock, for tests and the demo
 src/SeatHold.DynamoDb    conditional writes and transactions with AWSSDK.DynamoDBv2
 src/SeatHold.Api         minimal API, store picked by configuration
 src/SeatHold.LoadDemo    concurrent buyers, seat map print, invariant checks
-tests/SeatHold.Tests     xUnit v3: store contract, API, seat ids
+tests/SeatHold.Tests     xUnit v3: store contract, API, setup, seat ids, DynamoDB unit tests
 ```
 
 ## License
