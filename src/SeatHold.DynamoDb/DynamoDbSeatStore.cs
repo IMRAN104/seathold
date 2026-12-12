@@ -47,15 +47,8 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
     public async Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
-        CheckEventId(eventId);
-        foreach (var seatId in seatIds)
-        {
-            // JSON or a caller can slip a null in despite the annotation.
-            if (seatId is null || !SeatIds.IsValid(seatId))
-            {
-                throw new ArgumentException($"'{seatId}' is not a seat id", nameof(seatIds));
-            }
-        }
+        HoldRequestRules.CheckEventId(eventId);
+        HoldRequestRules.CheckSeedSeatIds(seatIds);
 
         // BatchWriteItem would be quicker but cannot carry a condition, and
         // reseeding must never reset a seat that is already held or sold.
@@ -82,7 +75,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
     public async Task<HoldResult> TryHoldAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
-        CheckEventId(eventId);
+        HoldRequestRules.CheckEventId(eventId);
         var problem = HoldRequestRules.Problem(seatIds, _options.MaxSeatsPerHold);
         if (problem is not null)
         {
@@ -101,6 +94,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
 
     public async Task<IReadOnlyList<Seat>> GetSeatMapAsync(string eventId, CancellationToken ct = default)
     {
+        HoldRequestRules.CheckEventId(eventId);
         var now = StoreTime.Now(_clock);
         var seats = new List<Seat>();
         Dictionary<string, AttributeValue>? start = null;
@@ -169,7 +163,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
     private async Task<HoldResult> HoldOneAsync(string eventId, string seatId, CancellationToken ct)
     {
         var now = StoreTime.Now(_clock);
-        var hold = NewHoldFor(eventId, [seatId], now);
+        var hold = Hold.Create(eventId, [seatId], now, _options.HoldDuration);
 
         // One seat needs no transaction: a single conditional UpdateItem is
         // the whole race, at half the write cost of a transaction.
@@ -230,7 +224,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         // One clock read for the whole transaction, so every seat is judged
         // against the same instant the hold's expiry was computed from.
         var now = StoreTime.Now(_clock);
-        var hold = NewHoldFor(eventId, seatIds, now);
+        var hold = Hold.Create(eventId, seatIds, now, _options.HoldDuration);
         var values = ClaimValues(hold, now);
         var items = seatIds.Select(seatId => new TransactWriteItem
         {
@@ -270,9 +264,6 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
             return missing.Count > 0 ? HoldResult.Unknown(missing) : HoldResult.Taken(taken);
         }
     }
-
-    private Hold NewHoldFor(string eventId, IReadOnlyList<string> seatIds, DateTimeOffset now) =>
-        new(Hold.NewId(), eventId, seatIds.ToArray(), StoreTime.ToMillisecond(now + _options.HoldDuration));
 
     private static Dictionary<string, AttributeValue> ClaimValues(Hold hold, DateTimeOffset now) => new()
     {
@@ -323,14 +314,6 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         catch (ConditionalCheckFailedException)
         {
             return false;
-        }
-    }
-
-    private static void CheckEventId(string eventId)
-    {
-        if (!SeatIds.IsValidEventId(eventId))
-        {
-            throw new ArgumentException($"'{eventId}' is not a usable event id", nameof(eventId));
         }
     }
 }

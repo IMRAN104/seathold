@@ -25,16 +25,8 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<int> CreateSeatsAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
-        CheckEventId(eventId);
-        // Check the whole list first so a bad id leaves nothing half created.
-        foreach (var seatId in seatIds)
-        {
-            // JSON or a caller can slip a null in despite the annotation.
-            if (seatId is null || !SeatIds.IsValid(seatId))
-            {
-                throw new ArgumentException($"'{seatId}' is not a seat id", nameof(seatIds));
-            }
-        }
+        HoldRequestRules.CheckEventId(eventId);
+        HoldRequestRules.CheckSeedSeatIds(seatIds);
 
         var created = 0;
         lock (_gate)
@@ -57,7 +49,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<HoldResult> TryHoldAsync(string eventId, IReadOnlyList<string> seatIds, CancellationToken ct = default)
     {
-        CheckEventId(eventId);
+        HoldRequestRules.CheckEventId(eventId);
         var problem = HoldRequestRules.Problem(seatIds, _options.MaxSeatsPerHold);
         if (problem is not null)
         {
@@ -84,7 +76,7 @@ public sealed class InMemorySeatStore : ISeatStore
                 return Task.FromResult(HoldResult.Taken(taken));
             }
 
-            var hold = new Hold(Hold.NewId(), eventId, seatIds.ToArray(), StoreTime.ToMillisecond(now + _options.HoldDuration));
+            var hold = Hold.Create(eventId, seatIds, now, _options.HoldDuration);
             foreach (var id in seatIds)
             {
                 var seat = seats[id];
@@ -103,7 +95,8 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<ConfirmResult> ConfirmAsync(string holdId, string idempotencyKey, CancellationToken ct = default)
     {
-        CheckIdempotencyKey(idempotencyKey);
+        ArgumentNullException.ThrowIfNull(holdId);
+        HoldRequestRules.CheckIdempotencyKey(idempotencyKey);
         lock (_gate)
         {
             var now = StoreTime.Now(_clock);
@@ -139,7 +132,7 @@ public sealed class InMemorySeatStore : ISeatStore
                 var seat = seats[id];
                 seats[id] = seat with { Status = SeatStatus.Sold, HoldExpiresAt = null, Version = seat.Version + 1 };
             }
-            var order = new Order(Guid.NewGuid().ToString("N"), idempotencyKey, holdId, hold.EventId, hold.SeatIds, now);
+            var order = new Order(Order.NewId(), idempotencyKey, holdId, hold.EventId, hold.SeatIds, now);
             _holds[holdId] = hold with { State = HoldState.Confirmed, IdempotencyKey = idempotencyKey };
             _ordersByKey[idempotencyKey] = order;
             return Task.FromResult(ConfirmResult.New(order));
@@ -148,6 +141,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(holdId);
         lock (_gate)
         {
             if (!_holds.TryGetValue(holdId, out var hold))
@@ -175,6 +169,7 @@ public sealed class InMemorySeatStore : ISeatStore
 
     public Task<IReadOnlyList<Seat>> GetSeatMapAsync(string eventId, CancellationToken ct = default)
     {
+        HoldRequestRules.CheckEventId(eventId);
         lock (_gate)
         {
             var now = StoreTime.Now(_clock);
@@ -210,20 +205,4 @@ public sealed class InMemorySeatStore : ISeatStore
         HoldExpiresAt = null,
         Version = seat.Version + 1,
     };
-
-    private static void CheckEventId(string eventId)
-    {
-        if (!SeatIds.IsValidEventId(eventId))
-        {
-            throw new ArgumentException($"'{eventId}' is not a usable event id", nameof(eventId));
-        }
-    }
-
-    private static void CheckIdempotencyKey(string key)
-    {
-        if (!HoldRequestRules.IsValidIdempotencyKey(key))
-        {
-            throw new ArgumentException("idempotency key must be 1 to 128 characters", nameof(key));
-        }
-    }
 }

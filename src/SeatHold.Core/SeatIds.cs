@@ -12,9 +12,9 @@ public static partial class SeatIds
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,64}$")]
     private static partial Regex EventPattern();
 
-    public static bool IsValid(string seatId) => Pattern().IsMatch(seatId);
+    public static bool IsValid(string? seatId) => seatId is not null && Pattern().IsMatch(seatId);
 
-    public static bool IsValidEventId(string eventId) => EventPattern().IsMatch(eventId);
+    public static bool IsValidEventId(string? eventId) => eventId is not null && EventPattern().IsMatch(eventId);
 
     public static string Make(int rowIndex, int number) => $"{RowName(rowIndex)}-{number}";
 
@@ -66,6 +66,36 @@ public static class HoldRequestRules
     // short enough to sit in a DynamoDB key comfortably.
     public static bool IsValidIdempotencyKey(string? key) =>
         !string.IsNullOrWhiteSpace(key) && key.Length <= 128;
+
+    public static void CheckEventId(string? eventId, string paramName = "eventId")
+    {
+        if (!SeatIds.IsValidEventId(eventId))
+        {
+            throw new ArgumentException($"'{eventId}' is not a usable event id", paramName);
+        }
+    }
+
+    public static void CheckIdempotencyKey(string? key, string paramName = "idempotencyKey")
+    {
+        if (!IsValidIdempotencyKey(key))
+        {
+            throw new ArgumentException("idempotency key must be 1 to 128 characters", paramName);
+        }
+    }
+
+    public static void CheckSeedSeatIds(IReadOnlyList<string>? seatIds, string paramName = "seatIds")
+    {
+        ArgumentNullException.ThrowIfNull(seatIds, paramName);
+        // Check the whole list first so a bad id leaves nothing half created.
+        foreach (var seatId in seatIds)
+        {
+            // JSON or a caller can slip a null in despite the annotation.
+            if (!SeatIds.IsValid(seatId))
+            {
+                throw new ArgumentException($"'{seatId}' is not a seat id", paramName);
+            }
+        }
+    }
 
     /// <summary>Returns a reason the seat list cannot be held, or null if it is fine.</summary>
     public static string? Problem(IReadOnlyList<string>? seatIds, int maxSeats)

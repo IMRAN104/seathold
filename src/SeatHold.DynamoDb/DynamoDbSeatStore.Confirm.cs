@@ -13,10 +13,8 @@ public sealed partial class DynamoDbSeatStore
 
     public async Task<ConfirmResult> ConfirmAsync(string holdId, string idempotencyKey, CancellationToken ct = default)
     {
-        if (!HoldRequestRules.IsValidIdempotencyKey(idempotencyKey))
-        {
-            throw new ArgumentException("idempotency key must be 1 to 128 characters", nameof(idempotencyKey));
-        }
+        ArgumentNullException.ThrowIfNull(holdId);
+        HoldRequestRules.CheckIdempotencyKey(idempotencyKey);
 
         var lostCondition = false;
         Exception? lastConflict = null;
@@ -60,7 +58,7 @@ public sealed partial class DynamoDbSeatStore
                 throw new SeatStoreBusyException($"hold {holdId} is still contended, try the confirm again", lastConflict);
             }
 
-            var order = new Order(Guid.NewGuid().ToString("N"), idempotencyKey, holdId, hold.EventId, hold.SeatIds, now);
+            var order = new Order(Order.NewId(), idempotencyKey, holdId, hold.EventId, hold.SeatIds, now);
             try
             {
                 await _db.TransactWriteItemsAsync(SellTransaction(hold, order, now), ct);
@@ -85,6 +83,7 @@ public sealed partial class DynamoDbSeatStore
 
     public async Task<ReleaseOutcome> ReleaseAsync(string holdId, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(holdId);
         if (await GetAsync(HoldKey(holdId), ct) is not { } holdItem)
         {
             return ReleaseOutcome.HoldNotFound;

@@ -22,10 +22,22 @@ public abstract partial class SeatStoreContract
     {
         var eventId = "show-" + Guid.NewGuid().ToString("N")[..8];
 
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.CreateSeatsAsync(eventId, null!));
         await Assert.ThrowsAsync<ArgumentException>(() => Store.CreateSeatsAsync(eventId, ["A-1", "bad"]));
         await Assert.ThrowsAsync<ArgumentException>(() => Store.CreateSeatsAsync(eventId, ["A-1", null!]));
 
         Assert.Empty(await Store.GetSeatMapAsync(eventId));
+    }
+
+    [Fact]
+    public async Task Bad_event_id_is_rejected_by_every_event_operation()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.CreateSeatsAsync("bad event", ["A-1"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.CreateSeatsAsync(null!, ["A-1"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.TryHoldAsync("bad event", ["A-1"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.TryHoldAsync(null!, ["A-1"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.GetSeatMapAsync("bad event"));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.GetSeatMapAsync(null!));
     }
 
     [Fact]

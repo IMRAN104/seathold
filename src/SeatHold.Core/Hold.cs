@@ -17,6 +17,9 @@ public sealed record Hold(
     public bool IsExpiredAt(DateTimeOffset now) => ExpiresAt < now;
 
     public static string NewId() => Guid.NewGuid().ToString("N");
+
+    public static Hold Create(string eventId, IReadOnlyList<string> seatIds, DateTimeOffset now, TimeSpan duration) =>
+        new(NewId(), eventId, seatIds.ToArray(), StoreTime.ToMillisecond(now + duration));
 }
 
 public sealed record Order(
@@ -25,4 +28,7 @@ public sealed record Order(
     string HoldId,
     string EventId,
     IReadOnlyList<string> SeatIds,
-    DateTimeOffset ConfirmedAt);
+    DateTimeOffset ConfirmedAt)
+{
+    public static string NewId() => Guid.NewGuid().ToString("N");
+}
