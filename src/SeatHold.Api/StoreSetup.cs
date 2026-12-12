@@ -68,6 +68,10 @@ public static class StoreSetup
                     sp.GetRequiredService<TimeProvider>(),
                     options,
                     sp.GetRequiredService<ILogger<DynamoDbSeatStore>>()));
+                if (settings.DynamoDb.CreateTable)
+                {
+                    services.AddHostedService<StorePreparationService>();
+                }
                 break;
 
             default:
@@ -75,7 +79,6 @@ public static class StoreSetup
                     $"SeatHold:Store is '{settings.Store}', expected InMemory or DynamoDb");
         }
 
-        services.AddHostedService<StorePreparationService>();
         services.AddHostedService<ExpiredHoldSweeper>();
         return settings;
     }
@@ -137,17 +140,12 @@ public static class StoreSetup
 // Runs in StartingAsync so host lifetime shutdown handlers (SIGTERM/SIGINT)
 // are already registered while the HTTP server and sweeper have not started yet.
 internal sealed class StorePreparationService(
-    IServiceProvider services, StoreSettings settings, ILogger<StorePreparationService> log) : IHostedLifecycleService
+    IAmazonDynamoDB db, StoreSettings settings, TimeProvider clock, ILogger<StorePreparationService> log) : IHostedLifecycleService
 {
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
-        if (settings.Store.Equals("dynamodb", StringComparison.OrdinalIgnoreCase) && settings.DynamoDb.CreateTable)
-        {
-            var db = services.GetRequiredService<IAmazonDynamoDB>();
-            await TableSetup.EnsureTableAsync(db, settings.DynamoDb.TableName, cancellationToken);
-            log.LogInformation("Table {Table} is ready", settings.DynamoDb.TableName);
-        }
-        log.LogInformation("Using the {Store} seat store, holds last {Seconds}s", settings.Store, settings.HoldSeconds);
+        await TableSetup.EnsureTableAsync(db, settings.DynamoDb.TableName, clock, cancellationToken);
+        log.LogInformation("Table {Table} is ready", settings.DynamoDb.TableName);
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;

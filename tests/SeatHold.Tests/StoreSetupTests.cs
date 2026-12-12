@@ -166,15 +166,28 @@ public sealed class StoreSetupTests
         Assert.Equal("seathold", settings.DynamoDb.TableName);
     }
 
+    [Fact]
+    public async Task Create_table_false_skips_table_preparation()
+    {
+        var serverStarted = false;
+        using var db = new StubDynamoClient();
+        await using var app = BuildDynamoApp(db, createTable: false, onServerStart: () => serverStarted = true);
+
+        await app.StartAsync();
+        await app.StopAsync();
+
+        Assert.True(serverStarted);
+    }
+
     private static WebApplication BuildDynamoApp(
-        IAmazonDynamoDB db, Action? onLifetime = null, Action? onServerStart = null)
+        IAmazonDynamoDB db, bool createTable = true, Action? onLifetime = null, Action? onServerStart = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["SeatHold:Store"] = "DynamoDb",
             ["SeatHold:DynamoDb:TableName"] = "seathold",
-            ["SeatHold:DynamoDb:CreateTable"] = "true",
+            ["SeatHold:DynamoDb:CreateTable"] = createTable ? "true" : "false",
             ["SeatHold:DynamoDb:ServiceUrl"] = "http://localhost:1",
         });
         builder.Services.AddSeatStore(builder.Configuration);

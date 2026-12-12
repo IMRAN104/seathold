@@ -12,11 +12,28 @@ public static class TableSetup
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(500);
 
-    public static async Task EnsureTableAsync(IAmazonDynamoDB db, string tableName, CancellationToken ct = default)
-    {
-        var giveUpAt = DateTime.UtcNow + Patience;
+    public static Task EnsureTableAsync(IAmazonDynamoDB db, string tableName, CancellationToken ct = default) =>
+        EnsureTableAsync(db, tableName, TimeProvider.System, ct);
 
-        if (!await ExistsAsync(db, tableName, giveUpAt, ct))
+    public static Task EnsureTableAsync(
+        IAmazonDynamoDB db, string tableName, TimeProvider clock, CancellationToken ct = default) =>
+        EnsureTableAsync(db, tableName, clock, Patience, Poll, ct);
+
+    internal static async Task EnsureTableAsync(
+        IAmazonDynamoDB db,
+        string tableName,
+        TimeProvider clock,
+        TimeSpan patience,
+        TimeSpan poll,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        var giveUpAt = clock.GetUtcNow() + patience;
+
+        if (!await ExistsAsync(db, tableName, clock, giveUpAt, poll, ct))
         {
             await CreateAsync(db, tableName, ct);
         }
@@ -28,11 +45,11 @@ public static class TableSetup
             {
                 break;
             }
-            if (DateTime.UtcNow > giveUpAt)
+            if (clock.GetUtcNow() > giveUpAt)
             {
-                throw new TimeoutException($"table {tableName} is still {table.Table.TableStatus} after {Patience.TotalSeconds:F0}s");
+                throw new TimeoutException($"table {tableName} is still {table.Table.TableStatus} after {patience.TotalSeconds:F0}s");
             }
-            await Task.Delay(Poll, ct);
+            await Task.Delay(poll, clock, ct);
         }
 
         await EnableTtlAsync(db, tableName, ct);
@@ -40,7 +57,8 @@ public static class TableSetup
 
     // DynamoDB Local is a JVM and can take a few seconds to listen, so a
     // refused connection at startup means "wait", not "fail".
-    private static async Task<bool> ExistsAsync(IAmazonDynamoDB db, string tableName, DateTime giveUpAt, CancellationToken ct)
+    private static async Task<bool> ExistsAsync(
+        IAmazonDynamoDB db, string tableName, TimeProvider clock, DateTimeOffset giveUpAt, TimeSpan poll, CancellationToken ct)
     {
         while (true)
         {
@@ -53,9 +71,9 @@ public static class TableSetup
             {
                 return false;
             }
-            catch (Exception ex) when (IsUnreachable(ex) && DateTime.UtcNow < giveUpAt)
+            catch (Exception ex) when (IsUnreachable(ex) && clock.GetUtcNow() < giveUpAt)
             {
-                await Task.Delay(Poll, ct);
+                await Task.Delay(poll, clock, ct);
             }
         }
     }
