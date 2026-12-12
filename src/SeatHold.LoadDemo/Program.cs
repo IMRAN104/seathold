@@ -135,21 +135,34 @@ internal sealed class Wave
         Console.WriteLine($"  {Elapsed.TotalMilliseconds:F0} ms, {calls / Elapsed.TotalSeconds:F0} calls/s (hold attempts plus map reads)");
     }
 
+    private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(30);
+
     // Each buyer goes for a random seat. On "taken" they look at the seat map,
     // pick a random free seat and try again, until the map shows none left.
     public static async Task<Wave> RunAsync(IBoxOffice box, string eventId, int buyers, int seed)
     {
         var start = (await box.SeatMapAsync(eventId)).Where(s => s.Status == SeatStatus.Available).Select(s => s.Seat).ToList();
         long attempts = 0, taken = 0, mapReads = 0;
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allParked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var clock = new Stopwatch();
         var parked = 0;
+        if (buyers == 0)
+        {
+            allParked.TrySetResult();
+        }
 
         var tasks = Enumerable.Range(0, buyers).Select(i => Task.Run(async () =>
         {
             var rng = new Random(seed * 100_000 + i);
-            Interlocked.Increment(ref parked);
-            await gate.Task;
+            if (Interlocked.Increment(ref parked) == buyers)
+            {
+                allParked.TrySetResult();
+            }
+            if (!await gate.Task)
+            {
+                return null;
+            }
             if (start.Count == 0)
             {
                 return null;
@@ -176,14 +189,28 @@ internal sealed class Wave
 
         // Open the gate only once every buyer is waiting at it, so they really
         // arrive together instead of trickling in as the thread pool grows.
-        while (Volatile.Read(ref parked) < buyers)
+        Win?[] results;
+        try
         {
-            await Task.Delay(1);
+            try
+            {
+                await allParked.Task.WaitAsync(GateTimeout);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    $"Only {Volatile.Read(ref parked)} of {buyers} buyers reached the gate within {GateTimeout.TotalSeconds:F0}s.",
+                    ex);
+            }
+            clock.Start();
+            gate.TrySetResult(true);
+            results = await Task.WhenAll(tasks);
+            clock.Stop();
         }
-        clock.Start();
-        gate.SetResult();
-        var results = await Task.WhenAll(tasks);
-        clock.Stop();
+        finally
+        {
+            gate.TrySetResult(false);
+        }
 
         return new Wave
         {

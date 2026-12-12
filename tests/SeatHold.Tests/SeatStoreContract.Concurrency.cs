@@ -171,26 +171,52 @@ public abstract partial class SeatStoreContract
             r => Assert.Equal(ConfirmOutcome.ConfirmedWithOtherKey, r.Outcome));
     }
 
+    private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// Starts every buyer, waits until all of them are parked on the same
     /// gate, then opens it so they hit the store together.
     /// </summary>
     private static async Task<T[]> RaceAsync<T>(int buyers, Func<int, Task<T>> buyer)
     {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allParked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var parked = 0;
+        if (buyers == 0)
+        {
+            allParked.TrySetResult();
+        }
         var tasks = Enumerable.Range(0, buyers).Select(i => Task.Run(async () =>
         {
-            Interlocked.Increment(ref parked);
-            await gate.Task;
+            if (Interlocked.Increment(ref parked) == buyers)
+            {
+                allParked.TrySetResult();
+            }
+            if (!await gate.Task)
+            {
+                return default!;
+            }
             return await buyer(i);
         })).ToArray();
 
-        while (Volatile.Read(ref parked) < buyers)
+        try
         {
-            await Task.Delay(1);
+            try
+            {
+                await allParked.Task.WaitAsync(GateTimeout);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    $"Only {Volatile.Read(ref parked)} of {buyers} buyers reached the gate within {GateTimeout.TotalSeconds:F0}s.",
+                    ex);
+            }
+            gate.TrySetResult(true);
+            return await Task.WhenAll(tasks);
         }
-        gate.SetResult();
-        return await Task.WhenAll(tasks);
+        finally
+        {
+            gate.TrySetResult(false);
+        }
     }
 }

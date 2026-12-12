@@ -85,11 +85,26 @@ public sealed class DynamoDbSeatStoreTests : SeatStoreContract
 
     public override async ValueTask DisposeAsync()
     {
-        if (_client is not null)
+        try
         {
-            await _client.DeleteTableAsync(_table);
-            _client.Dispose();
+            if (_client is not null)
+            {
+                try
+                {
+                    await _client.DeleteTableAsync(_table);
+                }
+                catch (ResourceNotFoundException)
+                {
+                }
+                finally
+                {
+                    _client.Dispose();
+                }
+            }
         }
-        await base.DisposeAsync();
+        finally
+        {
+            await base.DisposeAsync();
+        }
     }
 }
