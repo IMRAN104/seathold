@@ -7,11 +7,12 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     services:
       # The image's default command already runs DynamoDB Local with -inMemory.
       dynamodb:
-        image: amazon/dynamodb-local:latest
+        image: amazon/dynamodb-local:3.3.2
         ports:
           - 8000:8000
 
