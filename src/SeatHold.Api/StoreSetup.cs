@@ -73,19 +73,9 @@ public static class StoreSetup
                     $"SeatHold:Store is '{settings.Store}', expected InMemory or DynamoDb");
         }
 
+        services.AddHostedService<StorePreparationService>();
         services.AddHostedService<ExpiredHoldSweeper>();
         return settings;
-    }
-
-    public static async Task PrepareStoreAsync(this WebApplication app, StoreSettings settings, CancellationToken ct = default)
-    {
-        if (settings.Store.Equals("dynamodb", StringComparison.OrdinalIgnoreCase) && settings.DynamoDb.CreateTable)
-        {
-            var db = app.Services.GetRequiredService<IAmazonDynamoDB>();
-            await TableSetup.EnsureTableAsync(db, settings.DynamoDb.TableName, ct);
-            app.Logger.LogInformation("Table {Table} is ready", settings.DynamoDb.TableName);
-        }
-        app.Logger.LogInformation("Using the {Store} seat store, holds last {Seconds}s", settings.Store, settings.HoldSeconds);
     }
 
     private static void Check(StoreSettings settings)
@@ -122,4 +112,31 @@ public static class StoreSetup
     public static AmazonDynamoDBClient LocalClient(string serviceUrl, string region) =>
         new(new BasicAWSCredentials("local", "local"),
             new AmazonDynamoDBConfig { ServiceURL = serviceUrl, AuthenticationRegion = region, MaxErrorRetry = 10 });
+}
+
+// Runs in StartingAsync so host lifetime shutdown handlers (SIGTERM/SIGINT)
+// are already registered while the HTTP server and sweeper have not started yet.
+internal sealed class StorePreparationService(
+    IServiceProvider services, StoreSettings settings, ILogger<StorePreparationService> log) : IHostedLifecycleService
+{
+    public async Task StartingAsync(CancellationToken cancellationToken)
+    {
+        if (settings.Store.Equals("dynamodb", StringComparison.OrdinalIgnoreCase) && settings.DynamoDb.CreateTable)
+        {
+            var db = services.GetRequiredService<IAmazonDynamoDB>();
+            await TableSetup.EnsureTableAsync(db, settings.DynamoDb.TableName, cancellationToken);
+            log.LogInformation("Table {Table} is ready", settings.DynamoDb.TableName);
+        }
+        log.LogInformation("Using the {Store} seat store, holds last {Seconds}s", settings.Store, settings.HoldSeconds);
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
