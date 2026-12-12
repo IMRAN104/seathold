@@ -1,3 +1,4 @@
+using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -168,7 +169,7 @@ public sealed class DynamoDbInternalTests
                 return new UpdateItemResponse();
             },
         };
-        var store = new DynamoDbSeatStore(client, "seathold", _clock, log: logger);
+        var store = new DynamoDbSeatStore(client, "seathold", _clock, options: null, log: logger);
 
         var reset = await store.SweepExpiredHoldsAsync();
 
@@ -218,13 +219,29 @@ public sealed class DynamoDbInternalTests
             },
             OnPutItem = _ => throw new InvalidOperationException("hold save failed"),
         };
-        var store = new DynamoDbSeatStore(client, "seathold", _clock, log: logger);
+        var store = new DynamoDbSeatStore(client, "seathold", _clock, options: null, log: logger);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryHoldAsync("gig", ["A-1"]));
 
         Assert.Equal("hold save failed", ex.Message);
         Assert.Equal(2, updates);
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Exception is IOException);
+    }
+
+    [Fact]
+    public void Four_parameter_constructor_remains_available_for_binary_compatibility()
+    {
+        var ctor = typeof(DynamoDbSeatStore).GetConstructor([
+            typeof(IAmazonDynamoDB),
+            typeof(string),
+            typeof(TimeProvider),
+            typeof(SeatHoldOptions),
+        ]);
+
+        Assert.NotNull(ctor);
+        using var client = new StubDynamoClient();
+        var store = Assert.IsType<DynamoDbSeatStore>(ctor.Invoke([client, "seathold", _clock, null]));
+        Assert.NotNull(store);
     }
 
     private static Dictionary<string, AttributeValue> MutateSeat(Action<Dictionary<string, AttributeValue>> mutate)
