@@ -10,12 +10,26 @@ internal sealed record DemoOptions(Uri? Api, int Buyers, int LateBuyers, int Row
         var o = new DemoOptions(null, Buyers: 1000, LateBuyers: 300, Rows: 10, PerRow: 10, Seed: 42);
         for (var i = 0; i < args.Length; i++)
         {
-            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value");
-            int Int() => int.Parse(Next(), CultureInfo.InvariantCulture);
-
-            o = args[i] switch
+            var flag = args[i];
+            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{flag} needs a value");
+            int Int()
             {
-                "--api" => o with { Api = new Uri(Next()) },
+                var raw = Next();
+                return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                    ? value
+                    : throw new ArgumentException($"invalid integer '{raw}' for {flag}");
+            }
+            Uri ParseUri()
+            {
+                var raw = Next();
+                return Uri.TryCreate(raw, UriKind.Absolute, out var uri)
+                    ? uri
+                    : throw new ArgumentException($"invalid URL '{raw}' for {flag}");
+            }
+
+            o = flag switch
+            {
+                "--api" => o with { Api = ParseUri() },
                 "--buyers" => o with { Buyers = Int() },
                 "--late-buyers" => o with { LateBuyers = Int() },
                 "--rows" => o with { Rows = Int() },

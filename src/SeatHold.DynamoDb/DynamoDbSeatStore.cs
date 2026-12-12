@@ -237,7 +237,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
         catch
         {
             // Without its hold record nobody can confirm the seat, so hand it
-            // back now rather than leaving it dead for five minutes. If that
+            // back now rather than leaving it dead until the hold duration lapses. If that
             // fails too the seat lapses at expiry; the first error is the one
             // worth reporting.
             try

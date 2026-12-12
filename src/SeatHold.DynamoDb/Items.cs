@@ -8,10 +8,10 @@ namespace SeatHold.DynamoDb;
 //
 //   PK                 SK              what
 //   EVENT#<eventId>    SEAT#<A-12>     one seat: status, holdId, holdExpiresAt, version
-//   HOLD#<holdId>      HOLD            the hold: eventId, seats, expiresAt, state, ttl
+//   HOLD#<holdId>      HOLD            the hold: eventId, seats, expiresAt, state, idempotencyKey (set on confirm), ttl
 //   ORDER#<key>        ORDER           the order, keyed by the client's idempotency key
 //
-// Seats of one event share a partition so the seat map is a single Query.
+// Seats of one event share a partition so the seat map is one logical Query (paginated).
 internal static class Items
 {
     public const string EventPrefix = "EVENT#";

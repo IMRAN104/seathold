@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace SeatHold.Core;
 
-/// <summary>Seat ids look like "C-14": a row letter, a dash, a seat number.</summary>
+/// <summary>Seat ids look like "C-14": one or two row letters, a dash, a seat number.</summary>
 public static partial class SeatIds
 {
     public const int MaxEventIdLength = 64;

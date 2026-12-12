@@ -22,11 +22,16 @@ var first = await Wave.RunAsync(box, eventId, opts.Buyers, opts.Seed);
 first.Print("Wave 1");
 
 var winners = first.Wins;
-Check(winners.Count == seatCount, $"{winners.Count} holds won for {seatCount} seats");
+var expectedFirstWins = Math.Min(opts.Buyers, seatCount);
+Check(winners.Count == expectedFirstWins, expectedFirstWins == seatCount
+    ? $"{winners.Count} holds won for {seatCount} seats"
+    : $"{winners.Count} holds won by {opts.Buyers} buyers for {seatCount} seats");
 var heldSeats = winners.Select(w => w.Seat).ToList();
 Check(heldSeats.Distinct().Count() == heldSeats.Count, $"{heldSeats.Count - heldSeats.Distinct().Count()} seats held by two buyers");
 var map = await box.SeatMapAsync(eventId);
-Check(map.All(s => s.Status == SeatStatus.Held), "every seat shows as held after wave 1");
+Check(map.Count(s => s.Status == SeatStatus.Held) == winners.Count, expectedFirstWins == seatCount
+    ? "every seat shows as held after wave 1"
+    : $"{winners.Count} seats show as held after wave 1");
 
 // Act 2: 60% pay (and their payment callback fires twice), 10% cancel, 30% vanish.
 var rng = new Random(opts.Seed);
@@ -101,8 +106,12 @@ SeatMapPrinter.Print(map);
 
 var sold = map.Count(s => s.Status == SeatStatus.Sold);
 var orderIds = orders.Values.Where(o => o.Length > 0).ToList();
-Check(sold == seatCount, $"{sold} of {seatCount} seats sold");
-Check(orderIds.Count == seatCount && orderIds.Distinct().Count() == seatCount, $"{orderIds.Distinct().Count()} distinct orders for {seatCount} seats");
+var expectedSold = payers.Count + Math.Min(opts.LateBuyers, seatCount - payers.Count);
+Check(sold == expectedSold, expectedSold == seatCount
+    ? $"{sold} of {seatCount} seats sold"
+    : $"{sold} of {expectedSold} expected seats sold ({seatCount} total)");
+Check(orderIds.Count == expectedSold && orderIds.Distinct().Count() == expectedSold,
+    $"{orderIds.Distinct().Count()} distinct orders for {expectedSold} sold seats");
 
 Console.WriteLine();
 Console.WriteLine($"Result: {sold} seats sold to {orderIds.Distinct().Count()} orders, " +

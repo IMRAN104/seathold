@@ -39,3 +39,6 @@ jobs:
 
       - name: Load demo
         run: dotnet run --no-build -c Release --project src/SeatHold.LoadDemo
+
+      - name: Load demo (small crowd)
+        run: dotnet run --no-build -c Release --project src/SeatHold.LoadDemo -- --buyers 3 --rows 2 --per-row 2

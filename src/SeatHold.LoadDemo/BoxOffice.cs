@@ -22,9 +22,11 @@ public interface IBoxOffice : IDisposable
 /// <summary>A clock the demo can wind forward, so five minutes pass instantly.</summary>
 public sealed class DemoClock : TimeProvider
 {
-    private DateTimeOffset _now = DateTimeOffset.UtcNow;
-    public override DateTimeOffset GetUtcNow() => _now;
-    public void MovePast(DateTimeOffset instant) => _now = instant.AddSeconds(1);
+    private long _utcTicks = DateTimeOffset.UtcNow.UtcTicks;
+
+    public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _utcTicks), TimeSpan.Zero);
+
+    public void MovePast(DateTimeOffset instant) => Interlocked.Exchange(ref _utcTicks, instant.AddSeconds(1).UtcTicks);
 }
 
 public sealed class InProcessBoxOffice(DemoClock clock) : IBoxOffice
