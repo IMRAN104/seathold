@@ -7,6 +7,8 @@ namespace SeatHold.Api;
 public static class Endpoints
 {
     public const string IdempotencyHeader = "Idempotency-Key";
+    private const int MaxRows = 52;
+    private const int MaxSeatsPerRow = 200;
 
     public static void UseApiErrorHandler(this WebApplication app)
     {
@@ -69,9 +71,9 @@ public static class Endpoints
         }
         // Cap a single HTTP seed request at 10,400 seats (rows A-Z and AA-AZ,
         // up to 200 per row), well within SeatIds's 702-row two-letter range.
-        if (body.Rows is < 1 or > 52 || body.SeatsPerRow is < 1 or > 200)
+        if (body.Rows is < 1 or > MaxRows || body.SeatsPerRow is < 1 or > MaxSeatsPerRow)
         {
-            return Error(400, "bad_layout", "rows must be 1 to 52 and seatsPerRow 1 to 200");
+            return Error(400, "bad_layout", $"rows must be 1 to {MaxRows} and seatsPerRow 1 to {MaxSeatsPerRow}");
         }
 
         var seats = SeatIds.Grid(body.Rows, body.SeatsPerRow);
@@ -106,7 +108,8 @@ public static class Endpoints
     {
         if (!HoldRequestRules.IsValidIdempotencyKey(key))
         {
-            return Error(400, "missing_idempotency_key", $"send an {IdempotencyHeader} header, 1 to 128 characters");
+            return Error(400, "missing_idempotency_key",
+                $"send an {IdempotencyHeader} header, 1 to {HoldRequestRules.MaxIdempotencyKeyLength} characters");
         }
 
         var result = await store.ConfirmAsync(holdId, key!, ct);
@@ -165,7 +168,7 @@ public static class Endpoints
         new(order.OrderId, order.HoldId, order.EventId, order.SeatIds, order.ConfirmedAt);
 
     private static IResult BadEventId() =>
-        Error(400, "bad_event_id", "event ids are letters, digits, dash and underscore, up to 64");
+        Error(400, "bad_event_id", $"event ids are letters, digits, dash and underscore, up to {SeatIds.MaxEventIdLength}");
 
     private static IResult Error(int status, string code, string message, IReadOnlyList<string>? seats = null) =>
         Results.Json(new ApiError(code, message, seats), statusCode: status);

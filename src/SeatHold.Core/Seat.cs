@@ -25,15 +25,17 @@ public sealed record Seat(
         Status == SeatStatus.Held && HoldExpiresAt is { } expires && expires >= now;
 
     public bool IsClaimableAt(DateTimeOffset now) =>
-        Status == SeatStatus.Available ||
-        (Status == SeatStatus.Held && HoldExpiresAt is { } expires && expires < now);
+        Status == SeatStatus.Available || IsLapsedAt(now);
 
     /// <summary>
     /// What a buyer should see right now: a lapsed hold shows as available
     /// even if nothing has written the seat back yet.
     /// </summary>
     public Seat AsSeenAt(DateTimeOffset now) =>
-        Status == SeatStatus.Held && HoldExpiresAt is { } expires && expires < now
+        IsLapsedAt(now)
             ? this with { Status = SeatStatus.Available, HoldId = null, HoldExpiresAt = null }
             : this;
+
+    private bool IsLapsedAt(DateTimeOffset now) =>
+        Status == SeatStatus.Held && HoldExpiresAt is { } expires && expires < now;
 }

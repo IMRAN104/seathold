@@ -9,7 +9,7 @@ public sealed partial class DynamoDbSeatStore
 {
     // Payment callbacks for one hold can arrive in a burst, and each of them
     // conflicts with the transaction of the one in front, so allow more tries.
-    private const int ConfirmAttempts = 12;
+    private const int WriteAttempts = 12;
 
     public async Task<ConfirmResult> ConfirmAsync(string holdId, string idempotencyKey, CancellationToken ct = default)
     {
@@ -52,7 +52,7 @@ public sealed partial class DynamoDbSeatStore
             {
                 return ConfirmResult.Failed(ConfirmOutcome.HoldExpired);
             }
-            if (attempt > ConfirmAttempts)
+            if (attempt > WriteAttempts)
             {
                 // Out of tries, and the reads above found no winner to report.
                 throw new SeatStoreBusyException($"hold {holdId} is still contended, try the confirm again", lastConflict);
@@ -73,7 +73,7 @@ public sealed partial class DynamoDbSeatStore
                 // On the last attempt skip the wait: one more pass of the reads
                 // above picks up a parallel retry that won in the meantime.
                 lastConflict = ex;
-                if (attempt < ConfirmAttempts)
+                if (attempt < WriteAttempts)
                 {
                     await Conflicts.BackoffAsync(attempt, ct);
                 }
@@ -100,7 +100,7 @@ public sealed partial class DynamoDbSeatStore
         // what makes release and confirm mutually exclusive.
         var seats = hold.SeatIds.ToList();
         Exception? lastConflict = null;
-        for (var attempt = 1; attempt <= ConfirmAttempts; attempt++)
+        for (var attempt = 1; attempt <= WriteAttempts; attempt++)
         {
             try
             {
@@ -109,7 +109,7 @@ public sealed partial class DynamoDbSeatStore
             }
             catch (TransactionCanceledException cancelled) when (Conflicts.HasConditionFailure(cancelled))
             {
-                if (Conflicts.ReasonAt(cancelled, 0)?.Code == "ConditionalCheckFailed")
+                if (Conflicts.ReasonAt(cancelled, 0)?.Code == Conflicts.ConditionalCheckFailed)
                 {
                     // A confirm or another release got to the hold row first.
                     return await GetAsync(HoldKey(holdId), ct) is { } item && ToHold(item).State == HoldState.Confirmed
@@ -120,7 +120,7 @@ public sealed partial class DynamoDbSeatStore
                 // These seats are no longer ours: the hold lapsed and the
                 // sweeper or another buyer took them. Leave them alone.
                 var gone = seats
-                    .Where((_, i) => Conflicts.ReasonAt(cancelled, i + 1)?.Code == "ConditionalCheckFailed")
+                    .Where((_, i) => Conflicts.ReasonAt(cancelled, i + 1)?.Code == Conflicts.ConditionalCheckFailed)
                     .ToHashSet();
                 if (gone.Count == 0)
                 {
@@ -131,7 +131,7 @@ public sealed partial class DynamoDbSeatStore
             catch (Exception ex) when (Conflicts.IsConflict(ex))
             {
                 lastConflict = ex;
-                if (attempt < ConfirmAttempts)
+                if (attempt < WriteAttempts)
                 {
                     await Conflicts.BackoffAsync(attempt, ct);
                 }

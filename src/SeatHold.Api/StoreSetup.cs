@@ -37,7 +37,7 @@ public static class StoreSetup
 {
     // Confirm writes every seat, the hold row and the order row in one
     // transaction, and DynamoDB allows 100 items per transaction.
-    public const int MaxSeatsLimit = 98;
+    public const int MaxSeatsLimit = SeatHoldOptions.MaxSeatsLimit;
 
     public static StoreSettings AddSeatStore(this IServiceCollection services, IConfiguration config)
     {

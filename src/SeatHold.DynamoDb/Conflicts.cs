@@ -8,6 +8,9 @@ namespace SeatHold.DynamoDb;
 /// </summary>
 internal static class Conflicts
 {
+    public const string ConditionalCheckFailed = "ConditionalCheckFailed";
+    public const string TransactionConflict = "TransactionConflict";
+
     private const int Attempts = 6;
 
     public static async Task<T> RetryAsync<T>(Func<Task<T>> write, Func<Exception, T> whenStillConflicting, CancellationToken ct)
@@ -40,7 +43,7 @@ internal static class Conflicts
     public static IReadOnlyList<string> SeatsIn(Exception conflict, IReadOnlyList<string> seatIds)
     {
         var contended = conflict is TransactionCanceledException cancelled
-            ? seatIds.Where((_, i) => ReasonAt(cancelled, i)?.Code == "TransactionConflict").ToList()
+            ? seatIds.Where((_, i) => ReasonAt(cancelled, i)?.Code == TransactionConflict).ToList()
             : [];
         return contended.Count > 0 ? contended : seatIds;
     }
@@ -51,13 +54,13 @@ internal static class Conflicts
             : null;
 
     public static bool HasConditionFailure(TransactionCanceledException ex) =>
-        ex.CancellationReasons?.Any(r => r.Code == "ConditionalCheckFailed") == true;
+        ex.CancellationReasons?.Any(r => r.Code == ConditionalCheckFailed) == true;
 
     public static bool IsConflict(Exception ex) => ex switch
     {
         TransactionConflictException => true,
         TransactionCanceledException cancelled => !HasConditionFailure(cancelled) &&
-            cancelled.CancellationReasons?.Any(r => r.Code == "TransactionConflict") == true,
+            cancelled.CancellationReasons?.Any(r => r.Code == TransactionConflict) == true,
         _ => false,
     };
 }

@@ -14,6 +14,11 @@ namespace SeatHold.DynamoDb;
 // Seats of one event share a partition so the seat map is a single Query.
 internal static class Items
 {
+    public const string EventPrefix = "EVENT#";
+    public const string SeatPrefix = "SEAT#";
+    public const string HoldPrefix = "HOLD#";
+    public const string OrderPrefix = "ORDER#";
+
     public const string Available = "AVAILABLE";
     public const string Held = "HELD";
     public const string Sold = "SOLD";
@@ -26,19 +31,19 @@ internal static class Items
 
     public static Dictionary<string, AttributeValue> SeatKey(string eventId, string seatId) => new()
     {
-        ["PK"] = S($"EVENT#{eventId}"),
-        ["SK"] = S($"SEAT#{seatId}"),
+        ["PK"] = S($"{EventPrefix}{eventId}"),
+        ["SK"] = S($"{SeatPrefix}{seatId}"),
     };
 
     public static Dictionary<string, AttributeValue> HoldKey(string holdId) => new()
     {
-        ["PK"] = S($"HOLD#{holdId}"),
+        ["PK"] = S($"{HoldPrefix}{holdId}"),
         ["SK"] = S("HOLD"),
     };
 
     public static Dictionary<string, AttributeValue> OrderKey(string idempotencyKey) => new()
     {
-        ["PK"] = S($"ORDER#{idempotencyKey}"),
+        ["PK"] = S($"{OrderPrefix}{idempotencyKey}"),
         ["SK"] = S("ORDER"),
     };
 
@@ -74,8 +79,8 @@ internal static class Items
 
     public static Seat ToSeat(Dictionary<string, AttributeValue> item)
     {
-        var eventId = StripPrefix(RequireString(item, "PK"), "EVENT#", "PK");
-        var seatId = StripPrefix(RequireString(item, "SK"), "SEAT#", "SK");
+        var eventId = StripPrefix(RequireString(item, "PK"), EventPrefix, "PK");
+        var seatId = StripPrefix(RequireString(item, "SK"), SeatPrefix, "SK");
         var status = RequireString(item, "status") switch
         {
             Available => SeatStatus.Available,
@@ -94,7 +99,7 @@ internal static class Items
 
     public static Hold ToHold(Dictionary<string, AttributeValue> item)
     {
-        var holdId = StripPrefix(RequireString(item, "PK"), "HOLD#", "PK");
+        var holdId = StripPrefix(RequireString(item, "PK"), HoldPrefix, "PK");
         var state = RequireString(item, "state") switch
         {
             Active => HoldState.Active,
@@ -112,7 +117,7 @@ internal static class Items
 
     public static Order ToOrder(Dictionary<string, AttributeValue> item) => new(
         RequireString(item, "orderId"),
-        StripPrefix(RequireString(item, "PK"), "ORDER#", "PK"),
+        StripPrefix(RequireString(item, "PK"), OrderPrefix, "PK"),
         RequireString(item, "holdId"),
         RequireString(item, "eventId"),
         Strings(Require(item, "seats"), "seats"),

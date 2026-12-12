@@ -6,6 +6,8 @@ namespace SeatHold.Core;
 /// <summary>Seat ids look like "C-14": a row letter, a dash, a seat number.</summary>
 public static partial class SeatIds
 {
+    public const int MaxEventIdLength = 64;
+
     [GeneratedRegex(@"^(?<row>[A-Z]{1,2})-(?<num>[1-9][0-9]{0,2})\z")]
     private static partial Regex Pattern();
 
@@ -62,10 +64,12 @@ public static partial class SeatIds
 
 public static class HoldRequestRules
 {
+    public const int MaxIdempotencyKeyLength = 128;
+
     // Payment providers send keys of all shapes; we only care that they are
     // short enough to sit in a DynamoDB key comfortably.
     public static bool IsValidIdempotencyKey(string? key) =>
-        !string.IsNullOrWhiteSpace(key) && key.Length <= 128;
+        !string.IsNullOrWhiteSpace(key) && key.Length <= MaxIdempotencyKeyLength;
 
     public static void CheckEventId(string? eventId, string paramName = "eventId")
     {
@@ -79,7 +83,7 @@ public static class HoldRequestRules
     {
         if (!IsValidIdempotencyKey(key))
         {
-            throw new ArgumentException("idempotency key must be 1 to 128 characters", paramName);
+            throw new ArgumentException($"idempotency key must be 1 to {MaxIdempotencyKeyLength} characters", paramName);
         }
     }
 

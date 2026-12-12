@@ -7,9 +7,9 @@ public abstract partial class SeatStoreContract
     [Fact]
     public async Task The_largest_allowed_hold_can_be_confirmed()
     {
-        await UseOptionsAsync(new SeatHoldOptions { HoldDuration = HoldFor, MaxSeatsPerHold = Api.StoreSetup.MaxSeatsLimit });
-        var eventId = await SeedAsync(1, Api.StoreSetup.MaxSeatsLimit);
-        var hold = await HoldAsync(eventId, [.. SeatIds.Grid(1, Api.StoreSetup.MaxSeatsLimit)]);
+        await UseOptionsAsync(new SeatHoldOptions { HoldDuration = HoldFor, MaxSeatsPerHold = SeatHoldOptions.MaxSeatsLimit });
+        var eventId = await SeedAsync(1, SeatHoldOptions.MaxSeatsLimit);
+        var hold = await HoldAsync(eventId, [.. SeatIds.Grid(1, SeatHoldOptions.MaxSeatsLimit)]);
 
         var result = await Store.ConfirmAsync(hold.HoldId, NewKey());
 

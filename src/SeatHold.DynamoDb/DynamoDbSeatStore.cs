@@ -111,8 +111,8 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
                 KeyConditionExpression = "PK = :pk AND begins_with(SK, :seat)",
                 ExpressionAttributeValues = new()
                 {
-                    [":pk"] = S($"EVENT#{eventId}"),
-                    [":seat"] = S("SEAT#"),
+                    [":pk"] = S($"{EventPrefix}{eventId}"),
+                    [":seat"] = S(SeatPrefix),
                 },
                 ConsistentRead = true,
                 ExclusiveStartKey = start,
@@ -143,7 +143,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
                 ExpressionAttributeNames = new() { ["#status"] = "status" },
                 ExpressionAttributeValues = new()
                 {
-                    [":seat"] = S("SEAT#"),
+                    [":seat"] = S(SeatPrefix),
                     [":held"] = S(Held),
                     [":now"] = Millis(now),
                 },
@@ -261,7 +261,7 @@ public sealed partial class DynamoDbSeatStore : ISeatStore
             for (var i = 0; i < seatIds.Count; i++)
             {
                 var reason = Conflicts.ReasonAt(cancelled, i);
-                if (reason?.Code == "ConditionalCheckFailed")
+                if (reason?.Code == Conflicts.ConditionalCheckFailed)
                 {
                     (reason.Item is { Count: > 0 } ? taken : missing).Add(seatIds[i]);
                 }
