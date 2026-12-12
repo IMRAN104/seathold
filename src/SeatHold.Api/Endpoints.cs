@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using SeatHold.Core;
 
@@ -93,7 +94,8 @@ public static class Endpoints
         {
             HoldOutcome.Held => Results.Created($"/holds/{result.Hold!.HoldId}", ToResponse(result.Hold)),
             HoldOutcome.SeatsTaken => Error(409, "seats_taken", "someone else has these seats", result.FailedSeats),
-            _ => Error(404, "unknown_seats", "these seats do not exist for this event", result.FailedSeats),
+            HoldOutcome.UnknownSeats => Error(404, "unknown_seats", "these seats do not exist for this event", result.FailedSeats),
+            _ => throw new UnreachableException($"Unexpected hold outcome: {result.Outcome}"),
         };
     }
 
@@ -119,8 +121,10 @@ public static class Endpoints
                 return Error(410, "hold_expired", "the hold ran out before payment came through");
             case ConfirmOutcome.KeyReused:
                 return Error(409, "key_reused", "this idempotency key already paid for a different hold");
-            default:
+            case ConfirmOutcome.ConfirmedWithOtherKey:
                 return Error(409, "already_confirmed", "this hold was already confirmed with another idempotency key");
+            default:
+                throw new UnreachableException($"Unexpected confirm outcome: {result.Outcome}");
         }
     }
 
@@ -129,7 +133,8 @@ public static class Endpoints
         {
             ReleaseOutcome.Released => Results.NoContent(),
             ReleaseOutcome.AlreadySold => Error(409, "already_sold", "the seats in this hold are sold"),
-            _ => Error(404, "hold_not_found", "no such hold"),
+            ReleaseOutcome.HoldNotFound => Error(404, "hold_not_found", "no such hold"),
+            var outcome => throw new UnreachableException($"Unexpected release outcome: {outcome}"),
         };
 
     private static async Task<IResult> SeatMap(string eventId, ISeatStore store, CancellationToken ct)
