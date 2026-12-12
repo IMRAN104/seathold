@@ -39,6 +39,22 @@ internal sealed record DemoOptions(Uri? Api, int Buyers, int LateBuyers, int Row
                     $"don't know '{other}'. Options: --api URL --buyers N --late-buyers N --rows N --per-row N --seed N"),
             };
         }
+        if (o.Buyers < 0)
+        {
+            throw new ArgumentException("--buyers must be 0 or greater");
+        }
+        if (o.LateBuyers < 0)
+        {
+            throw new ArgumentException("--late-buyers must be 0 or greater");
+        }
+        if (o.Rows < 1)
+        {
+            throw new ArgumentException("--rows must be at least 1");
+        }
+        if (o.PerRow < 1)
+        {
+            throw new ArgumentException("--per-row must be at least 1");
+        }
         return o;
     }
 }

@@ -7,7 +7,7 @@ using SeatHold.LoadDemo;
 // pay and some walk away, then the abandoned seats go back on sale.
 var opts = DemoOptions.Parse(args);
 using IBoxOffice box = opts.Api is { } api ? new HttpBoxOffice(api) : new InProcessBoxOffice(new DemoClock());
-var eventId = $"drop-{DateTime.UtcNow:HHmmss}";
+var eventId = $"drop-{DateTime.UtcNow:HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
 var seatCount = opts.Rows * opts.PerRow;
 var failures = new List<string>();
 
