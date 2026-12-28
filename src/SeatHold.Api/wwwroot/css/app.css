@@ -1,0 +1,380 @@
+/* SeatHold pages: landing and seat map. Colors come only from brand.css tokens. */
+
+:root {
+  /* Seat states (BRAND.md section 15, SeatHold). */
+  --seat-available-bg: var(--surface);
+  --seat-available-fg: var(--text-primary);
+  --seat-available-border: var(--border-strong);
+
+  --seat-selected-bg: var(--accent);
+  --seat-selected-fg: var(--on-accent);
+  --seat-selected-border: var(--accent);
+
+  --seat-held-bg: var(--surface-subtle);
+  --seat-held-fg: var(--text-secondary);
+  --seat-held-border: var(--border-strong);
+  --seat-held-pattern: var(--border);
+
+  --seat-mine-bg: var(--warning-bg);
+  --seat-mine-fg: var(--warning);
+  --seat-mine-border: var(--warning);
+
+  --seat-sold-bg: var(--surface-subtle);
+  --seat-sold-fg: var(--text-secondary);
+  --seat-sold-border: var(--border);
+
+  --seat-conflict-border: var(--danger);
+
+  --seat-size: 44px;
+  --seat-gap: 6px;
+  --row-label: 32px;
+  --seat-radius: var(--radius-sm);
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --seat-gap: var(--space-2);
+    --row-label: 36px;
+  }
+}
+
+/* Components set display, so make the hidden attribute win everywhere. */
+[hidden] {
+  display: none !important;
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-3);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.meta {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 20px;
+}
+
+.section-title {
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-heading);
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+pre {
+  margin: 0;
+  padding: var(--space-4);
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 22px;
+}
+
+/* ---------- Landing ---------- */
+
+.hero {
+  display: grid;
+  gap: var(--space-10);
+  padding-block: var(--space-10);
+  align-items: center;
+}
+
+.hero-title {
+  margin: 0;
+  max-width: 14ch;
+  font-size: 2rem;
+  font-weight: var(--weight-bold);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+
+:lang(bn) .hero-title {
+  max-width: none;
+  letter-spacing: normal;
+}
+
+.lead {
+  max-width: 34rem;
+  margin: var(--space-5) 0 var(--space-8);
+  color: var(--text-secondary);
+  font-size: var(--text-lg);
+  line-height: 1.6;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.hint {
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 22px;
+}
+
+.hero-art {
+  min-width: 0;
+}
+
+.mini-map {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: center;
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.mini-rows {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mini-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-row .row-label {
+  width: 24px;
+}
+
+.seat.seat-mini {
+  --seat-size: 36px;
+  min-width: 36px;
+  cursor: default;
+  font-size: var(--text-xs);
+}
+
+.seat-demo {
+  animation: demo-seat 4.5s var(--ease-standard) 0.8s 1 both;
+}
+
+@keyframes demo-seat {
+  0%, 30% {
+    background: var(--seat-available-bg);
+    border-color: var(--seat-available-border);
+    color: var(--seat-available-fg);
+  }
+
+  38%, 65% {
+    background: var(--seat-mine-bg);
+    border-color: var(--seat-mine-border);
+    color: var(--seat-mine-fg);
+  }
+
+  73%, 100% {
+    background: var(--seat-sold-bg);
+    border-color: var(--seat-sold-border);
+    color: var(--seat-sold-fg);
+    border-style: solid;
+  }
+}
+
+.mini-status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.demo-states {
+  display: inline-grid;
+}
+
+.demo-state {
+  grid-area: 1 / 1;
+  opacity: 0;
+}
+
+.demo-state-available {
+  animation: demo-first 4.5s 0.8s 1 both;
+}
+
+.demo-state-held {
+  animation: demo-middle 4.5s 0.8s 1 both;
+}
+
+.demo-state-sold {
+  animation: demo-last 4.5s 0.8s 1 both;
+  font-weight: var(--weight-semibold);
+}
+
+@keyframes demo-first {
+  0%, 33% { opacity: 1; }
+  34%, 100% { opacity: 0; }
+}
+
+@keyframes demo-middle {
+  0%, 33% { opacity: 0; }
+  34%, 68% { opacity: 1; }
+  69%, 100% { opacity: 0; }
+}
+
+@keyframes demo-last {
+  0%, 68% { opacity: 0; }
+  69%, 100% { opacity: 1; }
+}
+
+.section {
+  padding-block: var(--space-12);
+  border-top: 1px solid var(--border);
+  scroll-margin-top: var(--space-4);
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-strong);
+}
+
+.step-number {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.step-title {
+  margin: var(--space-2) 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: 26px;
+  letter-spacing: -0.01em;
+}
+
+.step p,
+.api-intro p,
+.about p {
+  margin: 0 0 var(--space-3);
+  color: var(--text-secondary);
+}
+
+.supporting {
+  margin: var(--space-8) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.api-section {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.api-examples {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.code-block {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.code-block p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.code-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+summary.code-title {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.tech-line {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+@media (min-width: 48rem) {
+  .hero {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-8);
+    padding-block: 56px;
+  }
+
+  .hero-title {
+    font-size: var(--text-3xl);
+  }
+
+  .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .section {
+    padding-block: var(--space-16);
+  }
+}
+
+@media (min-width: 64rem) {
+  .hero {
+    grid-template-columns: 7fr 5fr;
+    gap: var(--space-16);
+    padding-block: var(--space-20);
+  }
+
+  .api-section {
+    grid-template-columns: 5fr 7fr;
+    gap: var(--space-16);
+  }
+}
+
+/* Bengali headlines need room, so stack the hero until the wide layout. */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  :lang(bn) .hero {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Seat map page ---------- */
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block: var(--space-8) var(--space-6);
