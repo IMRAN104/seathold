@@ -758,3 +758,253 @@
       button.firstChild.textContent = id;
       li.append(button);
     } else {
+      const span = document.createElement("span");
+      span.className = "chip identifier";
+      span.dir = "ltr";
+      span.textContent = id;
+      li.append(span);
+    }
+    return li;
+  }
+
+  // Rebuilds a chip list only when its seats change, so background refreshes keep keyboard
+  // focus. When a focused chip is removed, focus moves to its neighbour or the fallback.
+  function setChips(container, ids, removable, fallback) {
+    const key = ids.join(",");
+    if (container.dataset.ids === key && container.childElementCount === ids.length) return;
+    const active = document.activeElement;
+    const index = container.contains(active) ? [...container.children].findIndex(li => li.contains(active)) : -1;
+    container.dataset.ids = key;
+    container.replaceChildren(...ids.map(id => chip(id, removable)));
+    if (index >= 0) {
+      const next = container.children[Math.min(index, container.children.length - 1)];
+      const target = next && next.querySelector("button");
+      if (target) target.focus();
+      else if (fallback) fallback();
+    }
+  }
+
+  function renderEmpty() {
+    const fatal = state.fatal;
+    $("empty-state").hidden = !fatal;
+    $("booking").hidden = Boolean(fatal);
+    if (!fatal) return;
+    const isDemo = eventId === "demo";
+    const title = fatal === "load" ? "error.loadFailed" : "empty.unavailable";
+    const body = fatal === "invalid" ? "empty.invalid"
+      : fatal === "load" ? "error.generic"
+      : isDemo ? "empty.demoUnavailable" : "empty.checkLink";
+    i18n.setText($("empty-title"), title);
+    i18n.setText($("empty-body"), body);
+    $("empty-demo").hidden = isDemo && fatal !== "invalid";
+    $("empty-retry").hidden = !(fatal === "load" || isDemo);
+    $("seed-hint").hidden = fatal !== "missing";
+    $("seed-command").textContent =
+      `curl -X PUT "${window.location.origin}${base}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"rows":8,"seatsPerRow":12}'`;
+  }
+
+  function renderSummary() {
+    const inv = state.inventory;
+    const allSold = inv && inv.available === 0 && inv.held === 0;
+    const allHeld = inv && inv.available === 0 && inv.held > 0;
+    const showHold = Boolean(state.hold);
+    $("panel-receipt").hidden = !state.order;
+    $("panel-hold").hidden = Boolean(state.order) || !showHold;
+    $("panel-expired").hidden = Boolean(state.order || showHold) || !state.expired;
+    $("panel-select").hidden = Boolean(state.order || showHold || state.expired) || (allSold && state.selected.size === 0);
+
+    const notice = $("map-notice");
+    const quiet = state.order || showHold;
+    notice.hidden = quiet || !(allSold || allHeld);
+    if (!notice.hidden) i18n.setText(notice, allSold ? "map.allSold" : "map.allHeld");
+
+    // Selection panel.
+    const ids = sortSeats(state.selected);
+    i18n.setText($("selection-count"), "summary.count", { count: ids.length, max: maxSeats });
+    $("selection-empty").hidden = ids.length > 0;
+    $("clear-selection").hidden = ids.length === 0;
+    // aria-disabled rather than disabled, so a focused control keeps focus while a hold is in flight.
+    const selectionLocked = String(locked());
+    $("clear-selection").setAttribute("aria-disabled", selectionLocked);
+    setChips($("selection-chips"), ids, true, focusSeat);
+    $("selection-chips").querySelectorAll("button").forEach(b => b.setAttribute("aria-disabled", selectionLocked));
+    const holdButton = $("hold-button");
+    holdButton.disabled = ids.length === 0 || locked() || retryBlocked();
+    holdButton.setAttribute("aria-busy", String(state.pending === "hold"));
+    i18n.setText($("hold-label"), state.pending === "hold" ? "hold.holding" : "hold.duration");
+
+    // Active hold panel.
+    if (state.hold) {
+      setChips($("hold-chips"), sortSeats(state.hold.seats), false);
+      const confirming = state.pending === "confirm";
+      i18n.setText($("confirm-label"), confirming ? "hold.confirming"
+        : state.hold.confirmPending ? "hold.retryConfirm" : "hold.confirm");
+      $("confirm-button").setAttribute("aria-busy", String(confirming));
+      const release = $("release-button");
+      release.disabled = Boolean(state.pending) || Boolean(state.hold.confirmPending) || retryBlocked();
+      release.setAttribute("aria-busy", String(state.pending === "release"));
+      i18n.setText($("release-label"), state.pending === "release" ? "hold.releasing"
+        : state.releaseFailed ? "hold.retryRelease" : "hold.release");
+      tick();
+    }
+
+    // Receipt.
+    if (state.order) {
+      setChips($("receipt-chips"), sortSeats(state.order.seats), false);
+      $("order-id").textContent = state.order.orderId;
+      i18n.setText($("confirmed-at"), "receipt.confirmedAt", { time: i18n.time(new Date(state.order.confirmedAt)) });
+    }
+  }
+
+  function renderCounts() {
+    const inv = state.inventory;
+    if (!inv) return;
+    $("count-available").textContent = i18n.num(inv.available);
+    $("count-held").textContent = i18n.num(inv.held);
+    $("count-sold").textContent = i18n.num(inv.sold);
+  }
+
+  function renderList() {
+    const details = $("seat-list");
+    if (!details.open || !state.inventory) return;
+    const body = $("seat-list-body");
+    const items = rows.map(row => {
+      const free = row.seats.filter(s => kindOf(s.id) === "available" || kindOf(s.id) === "selected").map(s => s.id);
+      if (!free.length) return null;
+      const li = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = t("map.row", { row: row.name });
+      const list = document.createElement("span");
+      list.className = "identifier";
+      list.dir = "ltr";
+      list.textContent = free.join(", ");
+      li.append(name, " ", list);
+      return li;
+    }).filter(Boolean);
+    if (items.length) {
+      const ul = document.createElement("ul");
+      ul.append(...items);
+      body.replaceChildren(ul);
+    } else {
+      const p = document.createElement("p");
+      const inv = state.inventory;
+      i18n.setText(p, inv.available === 0 && inv.held === 0 ? "map.allSold" : "map.allHeld");
+      body.replaceChildren(p);
+    }
+  }
+
+  function render() {
+    renderEmpty();
+    renderRefresh();
+    renderCounts();
+    renderSummary();
+    renderSeats();
+    renderList();
+  }
+
+  // --- wiring ---
+  function restore() {
+    const hold = storage.get(HOLD_KEY);
+    if (hold && typeof hold.holdId === "string" && Array.isArray(hold.seats) && Number.isFinite(Date.parse(hold.expiresAt))) {
+      state.hold = hold;
+      state.skewMs = Number(hold.skewMs) || 0;
+      if (!hold.confirmPending && remainingSeconds(hold) === 0) {
+        clearHold();
+        state.expired = true;
+      } else {
+        resetAnnouncements();
+        if (hold.confirmPending) showActionBanner("warning", [{ key: "error.confirmUncertain" }]);
+      }
+    }
+    const savedOrder = storage.get(ORDER_KEY);
+    if (savedOrder && typeof savedOrder.orderId === "string" && Array.isArray(savedOrder.seats)) {
+      state.order = savedOrder;
+    }
+  }
+
+  function init() {
+    if (eventId !== "demo") {
+      i18n.setText($("event-name"), "map.event", { id: eventId });
+      document.querySelectorAll('.primary-nav a[aria-current="page"]').forEach(a => a.removeAttribute("aria-current"));
+    }
+    document.querySelectorAll(".seat-icon[data-icon]").forEach(el => { el.innerHTML = iconSvg(el.dataset.icon); });
+
+    const grid = $("seat-grid");
+    grid.addEventListener("click", onGridClick);
+    grid.addEventListener("keydown", onGridKey);
+    $("selection-chips").addEventListener("click", event => {
+      const button = event.target.closest("[data-remove]");
+      if (button && !locked()) toggle(button.dataset.remove);
+    });
+    $("clear-selection").addEventListener("click", () => {
+      if (locked()) return;
+      state.selected.clear();
+      announce("summary.cleared");
+      render();
+    });
+    $("hold-button").addEventListener("click", placeHold);
+    $("confirm-button").addEventListener("click", confirmHold);
+    $("release-button").addEventListener("click", releaseHold);
+    $("refresh-button").addEventListener("click", () => loadMap());
+    $("empty-retry").addEventListener("click", () => { state.fatal = null; render(); loadMap(); });
+    $("expired-again").addEventListener("click", () => { state.expired = false; clearBanner(); render(); focusSeat(); });
+    $("choose-more").addEventListener("click", () => {
+      state.order = null;
+      storage.set(ORDER_KEY, null);
+      render();
+      focusSeat();
+    });
+    $("copy-order").addEventListener("click", async () => {
+      const button = $("copy-order");
+      try {
+        await navigator.clipboard.writeText(state.order ? state.order.orderId : "");
+        button.textContent = t("landing.copied");
+      } catch {
+        button.textContent = t("landing.copyFailed");
+      }
+      window.setTimeout(() => i18n.setText(button, "receipt.copy"), 2000);
+    });
+    $("seat-list").addEventListener("toggle", renderList);
+
+    const toggleButton = $("summary-toggle");
+    const setExpanded = open => {
+      toggleButton.setAttribute("aria-expanded", String(open));
+      $("summary-body").dataset.expanded = String(open);
+      i18n.setText(toggleButton, open ? "summary.hide" : "summary.view");
+    };
+    toggleButton.addEventListener("click", () => setExpanded(toggleButton.getAttribute("aria-expanded") !== "true"));
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && toggleButton.getAttribute("aria-expanded") === "true") {
+        setExpanded(false);
+        toggleButton.focus();
+      }
+    });
+
+    document.addEventListener("seathold:locale", () => { render(); renderBanner(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        tick();
+        if (!state.pending && !state.fatal) loadMap({ quiet: true });
+      }
+    });
+    window.addEventListener("resize", renderSeats);
+    window.setInterval(tick, 500);
+    window.setInterval(() => {
+      const count = state.inventory ? state.inventory.seats.length : 0;
+      if (document.visibilityState === "visible" && !state.pending && !state.fatal && count <= POLL_MAX_SEATS) {
+        loadMap({ quiet: true });
+      }
+    }, POLL_MS);
+
+    restore();
+    if (badEventPath) {
+      state.fatal = "invalid";
+      render();
+      return;
+    }
+    render();
+    loadMap();
+  }
+
+  init();
+})();
