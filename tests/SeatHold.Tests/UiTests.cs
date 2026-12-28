@@ -378,3 +378,54 @@ public sealed partial class UiTests : IClassFixture<WebApplicationFactory<Progra
                 Assert.True(key == "hold.duration" || en.Contains(key), $"{path} uses missing key {key}");
             }
         }
+    }
+
+    [Fact]
+    public async Task Scripts_use_the_shared_storage_keys_and_json_accept()
+    {
+        var theme = await _http.GetStringAsync("/js/theme.js");
+        var seats = await _http.GetStringAsync("/js/seats.js");
+        var site = await _http.GetStringAsync("/js/site.js");
+
+        Assert.Contains("localStorage.getItem(\"ie.theme\")", theme);
+        Assert.Contains("localStorage.setItem(\"ie.theme\"", theme);
+        Assert.Contains("aria-pressed", theme);
+        Assert.Contains("sessionStorage", seats);
+        Assert.Contains("\"Idempotency-Key\": hold.key", seats);
+        Assert.Contains("Accept: \"application/json\"", seats);
+        Assert.Contains("aria-expanded", site);
+    }
+
+    private static HashSet<string> Keys(string js, string locale)
+    {
+        var block = Regex.Match(js, $@"const {locale} = \{{(?<body>.*?)\n  \}};", RegexOptions.Singleline);
+        Assert.True(block.Success, $"no {locale} dictionary");
+        return DictionaryKey().Matches(block.Groups["body"].Value).Select(m => m.Groups["key"].Value).ToHashSet();
+    }
+
+    [GeneratedRegex(@"^\s*""(?<key>[a-zA-Z0-9.]+)"":", RegexOptions.Multiline)]
+    private static partial Regex DictionaryKey();
+
+    [GeneratedRegex(@"data-i18n(?:-aria-label)?=""(?<key>[^""]+)""")]
+    private static partial Regex PageKey();
+
+    private Task<HttpResponseMessage> GetAsync(string path, string? accept)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (accept is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Accept", accept);
+        }
+        return _http.SendAsync(request);
+    }
+
+    private async Task<string> PageAsync(string path)
+    {
+        var response = await GetAsync(path, "text/html");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    private async Task SeedAsync(string eventId) =>
+        (await _http.PutAsJsonAsync($"/events/{eventId}", new { rows = 2, seatsPerRow = 3 })).EnsureSuccessStatusCode();
+}
