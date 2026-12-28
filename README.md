@@ -216,19 +216,20 @@ The DynamoDB Local throughput says nothing about real DynamoDB. DynamoDB Local i
 
 ### Tests and coverage
 
-The test suite has 211 cases (counted as individual cases reported by `dotnet test`, with each `[Theory]` row counted separately):
+The test suite has 253 cases (counted as individual cases reported by `dotnet test`, with each `[Theory]` row counted separately):
 
 - 43 store contract cases (`SeatStoreContract`) running against `InMemorySeatStore` (43) and `DynamoDbSeatStore` (43), plus 2 DynamoDB-only conflict cases (45 total in `DynamoDbSeatStoreTests`)
 - 31 API cases (`ApiTests`)
+- 42 web UI cases (`UiTests`): content negotiation, HTML shells, static assets, dictionaries
 - 29 seat id and rule validation cases (`SeatIdsTests`)
 - 18 store setup and startup lifecycle cases (`StoreSetupTests`)
 - 37 in-process DynamoDB unit cases (`DynamoDbCancellationTests`: 20, `DynamoDbInternalTests`: 11, `TableSetupTests`: 6)
 - 7 core model and constructor guard cases (`CoreTests`)
 - 1 background sweeper case (`ExpiredHoldSweeperTests`)
 
-Without `SEATHOLD_DYNAMODB_URL`, `dotnet test` executes 166 cases (166 passed, 45 skipped). With DynamoDB Local configured (including in `.github/workflows/ci.yml` against `amazon/dynamodb-local:3.3.2`), all 211 cases run; an earlier full run of the original 98-case suite on a 4-core VM took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
+Without `SEATHOLD_DYNAMODB_URL`, `dotnet test` executes 208 cases (208 passed, 45 skipped). With DynamoDB Local configured (including in `.github/workflows/ci.yml` against `amazon/dynamodb-local:3.3.2`), all 253 cases run; an earlier full run of the original 98-case suite on a 4-core VM took 2 minutes 53 seconds, almost all of it in the DynamoDB concurrency cases.
 
-Measured code coverage from `dotnet test -- --coverage --coverage-output-format cobertura` on the 166 non-DynamoDB-Local cases (with `SEATHOLD_DYNAMODB_URL` unset):
+Measured code coverage from `dotnet test -- --coverage --coverage-output-format cobertura` on the 166 non-DynamoDB-Local cases of the pre-UI suite (with `SEATHOLD_DYNAMODB_URL` unset):
 
 | Assembly | Line coverage | Branch coverage |
 |---|---|---|
@@ -251,6 +252,23 @@ Running the contract against DynamoDB Local found three real problems that the i
 - A parallel retry could commit between my read of the order row and my read of the hold row, so a duplicate callback was told `already_confirmed` instead of getting its order. The store now checks the key on a confirmed hold row and returns the order.
 - DynamoDB Local answers heavy transaction contention with a 500 ("timed out waiting for a lock") that real DynamoDB would not send. The SDK retries those, so transactions now carry a client request token and the single-seat hold treats "condition failed, but the seat holds my own hold id" as a win. The client for DynamoDB Local also gets 10 SDK retries instead of the default 3; the API and the tests build it with the same code.
 - DynamoDB Local really runs TTL deletes. My test clock started at a fixed date in the past, so hold rows carried a `ttl` in the past and vanished mid-test. The test clock now starts at the real time.
+
+## Web UI
+
+The API also serves a small browser UI from `src/SeatHold.Api/wwwroot` (vanilla HTML, CSS and JS, no build step, no external requests).
+
+| Route | Browser (`Accept` prefers `text/html`) | Everyone else |
+|---|---|---|
+| `GET /` | Landing page | Plain text `SeatHold is up...` |
+| `GET /events/{id}/seats` | Interactive seat map (unknown or malformed events show an empty state in the page) | JSON seat map, unchanged |
+| `GET /events/{id}` | `302` to `/events/{id}/seats` | `405`, as before (`PUT` seeds the event) |
+
+- **Negotiation**: HTML is served only when `text/html` is named with a positive quality higher than the endpoint's usual type (`text/plain` at `/`, `application/json` for seat maps). `*/*`, `application/json`, ties and a missing header keep the old responses. Negotiated responses send `Vary: Accept`. POST, PUT and DELETE are untouched, and the page's own fetches send `Accept: application/json`.
+- **Settings**: the server fills the effective `MaxSeatsPerHold` and hold duration into the HTML shells, so the selection cap and "Hold for N minutes" follow configuration.
+- **Reservation flow**: the active hold (with its idempotency key, saved before the confirm request is sent) lives in `sessionStorage` per event, so a reload keeps the original deadline and a retried confirmation reuses the key. The countdown runs from the server's `expiresAt`.
+- **Theme and language**: light and dark themes follow the system until toggled (`localStorage` key `ie.theme`). English and Bengali are switchable from the header (`ie.locale`). API error codes are translated in the page, and seat ids, order ids and commands stay in Latin script.
+- **Caching**: HTML shells are `no-cache`, CSS/JS/favicon `max-age=3600`, fonts a year.
+- **Fonts**: Bengali text uses a self-hosted subset of Noto Sans Bengali (SIL Open Font License 1.1). Latin text uses system fonts.
 
 ## Design decisions and trade-offs
 
@@ -301,7 +319,7 @@ docs/                    architecture, decisions, limitations, interview guide
 src/SeatHold.Core        domain types and the ISeatStore contract
 src/SeatHold.InMemory    same rules under a lock, for tests and the demo
 src/SeatHold.DynamoDb    conditional writes and transactions with AWSSDK.DynamoDBv2
-src/SeatHold.Api         minimal API, store picked by configuration
+src/SeatHold.Api         minimal API, store picked by configuration, web UI in wwwroot/
 src/SeatHold.LoadDemo    concurrent buyers, seat map print, invariant checks
 tests/SeatHold.Tests     xUnit v3: store contract, API, setup, seat ids, DynamoDB unit tests
 ```
