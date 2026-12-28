@@ -378,3 +378,383 @@
       label.setAttribute("aria-hidden", "true");
       label.textContent = row.name;
       rowEl.append(label);
+      row.seats.forEach((seat, i) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "seat";
+        button.tabIndex = -1;
+        button.dataset.seat = seat.id;
+        button.style.gridColumn = String(seat.num + 1);
+        button.innerHTML = `<span class="seat-num">${seat.num}</span><span class="seat-icon" aria-hidden="true"></span>`;
+        rowEl.append(button);
+        seatEls.set(seat.id, button);
+        position.set(seat.id, { r, i });
+      });
+      fragment.append(rowEl);
+    });
+    grid.style.setProperty("--cols", String(maxNum));
+    grid.replaceChildren(fragment);
+    grid.removeAttribute("aria-busy");
+  }
+
+  const locked = () => Boolean(state.hold || state.order || state.pending || state.expired || state.holdCheck);
+
+  function kindOf(id) {
+    const status = state.status.get(id);
+    if (heldByMe(id)) return "mine";
+    if (status === "sold") return "sold";
+    if (status === "held") return "held";
+    return state.selected.has(id) ? "selected" : "available";
+  }
+
+  function updateSeat(id, el) {
+    const kind = kindOf(id);
+    const selectable = (kind === "available" || kind === "selected") && !locked();
+    el.className = `seat is-${kind}${state.conflict.has(id) ? " is-conflict" : ""}`;
+    if (selectable) {
+      el.setAttribute("aria-pressed", String(kind === "selected"));
+      el.removeAttribute("aria-disabled");
+    } else {
+      el.removeAttribute("aria-pressed");
+      el.setAttribute("aria-disabled", "true");
+    }
+    el.setAttribute("aria-label", t("seat.label", { id, state: t(KIND_LABEL[kind]) }));
+    if (el.dataset.icon !== KIND_ICON[kind]) {
+      el.dataset.icon = KIND_ICON[kind];
+      el.lastElementChild.innerHTML = iconSvg(KIND_ICON[kind]);
+    }
+  }
+
+  const iconSvg = name => name
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`
+    : "";
+
+  function renderSeats() {
+    seatEls.forEach((el, id) => updateSeat(id, el));
+    // Roving tabindex: one seat is the map's single Tab stop.
+    if (!seatEls.has(state.focusedId)) {
+      const firstFree = [...seatEls.keys()].find(id => kindOf(id) === "available");
+      state.focusedId = firstFree || seatEls.keys().next().value || null;
+    }
+    seatEls.forEach((el, id) => { el.tabIndex = id === state.focusedId ? 0 : -1; });
+    const scroller = $("seat-scroll");
+    $("scroll-hint").hidden = scroller.scrollWidth <= scroller.clientWidth + 1;
+  }
+
+  function flash(ids) {
+    ids.forEach(id => state.conflict.add(id));
+    window.setTimeout(() => {
+      ids.forEach(id => state.conflict.delete(id));
+      renderSeats();
+    }, 2500);
+  }
+
+  const order = id => {
+    const p = position.get(id);
+    return p ? p.r * 100000 + p.i : Number.MAX_SAFE_INTEGER;
+  };
+  const sortSeats = ids => [...ids].sort((a, b) => order(a) - order(b));
+
+  function moveFocus(id) {
+    const el = seatEls.get(id);
+    if (!el) return;
+    state.focusedId = id;
+    seatEls.forEach((other, otherId) => { other.tabIndex = otherId === id ? 0 : -1; });
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function onGridKey(event) {
+    const el = event.target.closest(".seat");
+    if (!el) return;
+    const { r, i } = position.get(el.dataset.seat);
+    const row = rows[r].seats;
+    let target = null;
+    const nearest = (rowIndex) => {
+      const other = rows[rowIndex];
+      if (!other) return null;
+      const num = row[i].num;
+      return other.seats.reduce((best, s) => Math.abs(s.num - num) < Math.abs(best.num - num) ? s : best).id;
+    };
+    switch (event.key) {
+      case "ArrowRight": target = row[i + 1] && row[i + 1].id; break;
+      case "ArrowLeft": target = row[i - 1] && row[i - 1].id; break;
+      case "ArrowUp": target = nearest(r - 1); break;
+      case "ArrowDown": target = nearest(r + 1); break;
+      case "Home": target = event.ctrlKey ? rows[0].seats[0].id : row[0].id; break;
+      case "End": {
+        const last = rows[rows.length - 1].seats;
+        target = event.ctrlKey ? last[last.length - 1].id : row[row.length - 1].id;
+        break;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    if (target) moveFocus(target);
+  }
+
+  function onGridClick(event) {
+    const el = event.target.closest(".seat");
+    if (!el) return;
+    state.focusedId = el.dataset.seat;
+    if (el.getAttribute("aria-disabled") === "true") {
+      renderSeats();
+      return;
+    }
+    toggle(el.dataset.seat);
+  }
+
+  function toggle(id) {
+    if (state.selected.has(id)) {
+      state.selected.delete(id);
+      announce("summary.removed", { id });
+    } else if (state.selected.size >= maxSeats) {
+      showActionBanner("info", [{ key: "summary.limit", params: { max: maxSeats } }]);
+      return;
+    } else {
+      state.selected.add(id);
+      announce("summary.selected", { id });
+    }
+    if (state.banner && state.banner.kind === "info") clearBanner();
+    render();
+  }
+
+  // --- reservation lifecycle ---
+  async function placeHold() {
+    if (state.pending || state.hold || state.holdCheck || retryBlocked() || state.selected.size === 0) return;
+    const seats = sortSeats(state.selected);
+    clearBanner();
+    beginWrite("hold");
+    let focus = null;
+    try {
+      const res = await api("POST", `${base}/holds`, { body: { seats } });
+      if (res.status === 201 && validHold(res.data)) {
+        state.hold = {
+          holdId: res.data.holdId, eventId: res.data.eventId, seats: res.data.seats,
+          expiresAt: res.data.expiresAt, key: null, confirmPending: false, skewMs: state.skewMs
+        };
+        saveHold();
+        state.selected.clear();
+        resetAnnouncements();
+        focus = "hold-title";
+        announce("hold.title");
+      } else if (res.error === "seats_taken" || res.error === "unknown_seats") {
+        const bad = ((res.data && res.data.seats) || []).filter(id => state.selected.has(id));
+        bad.forEach(id => state.selected.delete(id));
+        flash(bad);
+        const items = res.error === "seats_taken"
+          ? [{ key: "conflict.taken" }, { seats: sortSeats(bad) }, { key: "conflict.noneHeld" }]
+          : [{ key: "error.unknownSeats" }, { seats: sortSeats(bad) }];
+        if (state.selected.size) items.push({ key: "conflict.othersKept" });
+        showActionBanner("danger", items);
+        focus = "banner-box";
+      } else if (isBusy(res)) {
+        showActionBanner("warning", [noteBusy(res)]);
+      } else if (res.status >= 500 || (res.status >= 200 && res.status < 300)) {
+        // The hold may have been written: a 5xx without the API's busy code, or a success
+        // whose body could not be read. POST is not idempotent, so a blind retry could
+        // strand it: wait for a fresh map to settle the outcome.
+        state.holdCheck = { seats };
+        showActionBanner("warning", [{ key: "error.holdUncertain" }]);
+      } else {
+        showActionBanner("danger", [{ key: errorKey(res) }]);
+      }
+    } catch {
+      state.holdCheck = { seats };
+      showActionBanner("warning", [{ key: "error.holdUncertain" }]);
+    } finally {
+      endWrite();
+      render();
+      focusTarget(focus);
+      loadMap({ quiet: true });
+    }
+  }
+
+  async function confirmHold() {
+    const hold = state.hold;
+    if (!hold || state.pending || retryBlocked()) return;
+    // True when an earlier attempt's outcome is unknown; a busy reply now can't undo that.
+    const earlierUncertain = Boolean(hold.confirmPending);
+    if (!hold.key) hold.key = uuid();
+    hold.confirmPending = true;
+    saveHold(); // the key is stored before the request leaves
+    clearBanner();
+    beginWrite("confirm");
+    let focus = null;
+    try {
+      const res = await api("POST", `/holds/${encodeURIComponent(hold.holdId)}/confirm`, {
+        headers: { "Idempotency-Key": hold.key }
+      });
+      if (res.status === 200 && res.data) {
+        state.order = res.data;
+        storage.set(ORDER_KEY, state.order);
+        clearHold();
+        focus = "receipt-title";
+      } else if (res.error === "hold_expired") {
+        clearHold();
+        state.expired = true;
+        focus = "expired-title";
+      } else if (res.error === "hold_not_found" || res.error === "already_confirmed") {
+        clearHold();
+        showActionBanner("warning", [{ key: res.error === "already_confirmed" ? "error.alreadyConfirmed" : "error.holdGone" }]);
+      } else if (res.error === "key_reused") {
+        // A definitive rejection of this key, so the next attempt may use a new one.
+        hold.key = null;
+        hold.confirmPending = false;
+        saveHold();
+        showActionBanner("danger", [{ key: "error.keyReused" }]);
+      } else if (isBusy(res)) {
+        // The API's busy code means nothing was written by this attempt. A bare 503 from a
+        // proxy proves nothing, so it falls through to the uncertain branch.
+        hold.confirmPending = earlierUncertain;
+        saveHold();
+        showActionBanner("warning", [noteBusy(res)]);
+      } else {
+        showActionBanner("warning", [{ key: "error.confirmUncertain" }]);
+      }
+    } catch {
+      showActionBanner("warning", [{ key: "error.confirmUncertain" }]);
+    } finally {
+      endWrite();
+      render();
+      focusTarget(focus);
+      loadMap({ quiet: true });
+    }
+  }
+
+  async function releaseHold() {
+    const hold = state.hold;
+    // While a confirmation is unresolved, releasing could throw away the receipt; the
+    // button is off and this guard backs it up.
+    if (!hold || state.pending || hold.confirmPending || retryBlocked()) return;
+    clearBanner();
+    beginWrite("release");
+    let replay = false;
+    try {
+      const res = await api("DELETE", `/holds/${encodeURIComponent(hold.holdId)}`);
+      if (res.status === 204) {
+        clearHold();
+        showActionBanner("success", [{ key: "hold.released" }]);
+      } else if (res.error === "already_sold" && hold.key) {
+        // Sold with a key this tab sent: replay that key to get the receipt back.
+        replay = true;
+      } else if (res.error === "hold_not_found" || res.error === "already_sold") {
+        clearHold();
+        showActionBanner("warning", [{ key: res.error === "already_sold" ? "error.alreadySold" : "error.holdGone" }]);
+      } else if (isBusy(res)) {
+        showActionBanner("warning", [noteBusy(res)]);
+      } else {
+        state.releaseFailed = true;
+        showActionBanner("warning", [{ key: "error.releaseUncertain" }]);
+      }
+    } catch {
+      state.releaseFailed = true;
+      showActionBanner("warning", [{ key: "error.releaseUncertain" }]);
+    } finally {
+      endWrite();
+      if (replay) {
+        confirmHold();
+      } else {
+        render();
+        if (!state.hold) focusSeat();
+        loadMap({ quiet: true });
+      }
+    }
+  }
+
+  function expire() {
+    clearHold();
+    state.expired = true;
+    render();
+    announce("hold.expired");
+    loadMap({ quiet: true });
+  }
+
+  function errorKey(res) {
+    switch (res.error) {
+      case "bad_seats": return "error.badSeats";
+      case "event_not_found": return "empty.unavailable";
+      default: return isBusy(res) ? "error.busy" : "error.generic";
+    }
+  }
+
+  function focusTarget(id) {
+    if (id === "banner-box") {
+      window.requestAnimationFrame(() => {
+        const box = $("action-banner").firstElementChild || $("banner").firstElementChild;
+        if (box) box.focus();
+      });
+    } else if (id) {
+      focusLater(id);
+    }
+  }
+  function focusSeat() {
+    window.requestAnimationFrame(() => { const el = seatEls.get(state.focusedId); if (el) el.focus(); });
+  }
+
+  // --- countdown: recomputed from the absolute deadline on every tick ---
+  function resetAnnouncements() {
+    const left = state.hold ? remainingSeconds(state.hold) : 0;
+    announced = new Set(THRESHOLDS.filter(th => left <= th));
+  }
+
+  function tick() {
+    const hold = state.hold;
+    if (!hold) return;
+    const left = remainingSeconds(hold);
+    const minutes = Math.floor(left / 60);
+    const pad = n => i18n.num(n, { minimumIntegerDigits: 2 });
+    const countdown = $("countdown");
+    countdown.textContent = `${pad(minutes)}:${pad(left % 60)}`;
+    countdown.classList.toggle("is-warning", left <= 60);
+    countdown.classList.toggle("is-urgent", left <= 30);
+    const note = $("hold-note");
+    if (left <= 30 && left > 0) {
+      i18n.setText(note, "hold.secondsLeft", { seconds: left });
+    } else {
+      i18n.setText(note, "hold.confirmBefore");
+    }
+    note.classList.toggle("is-urgent", left <= 30);
+    for (const th of THRESHOLDS) {
+      if (left <= th && !announced.has(th)) {
+        announced.add(th);
+        if (left > 0) announce(th === 60 ? "hold.oneMinute" : "hold.secondsLeft", { seconds: th });
+      }
+    }
+    // A confirmation in flight or with an unknown outcome is settled by the server, not the timer.
+    if (left === 0 && state.pending === null && !hold.confirmPending) {
+      expire();
+      focusLater("expired-title");
+    } else {
+      $("confirm-button").disabled = Boolean(state.pending) || retryBlocked() || (left === 0 && !hold.confirmPending);
+    }
+  }
+
+  // --- rendering ---
+  function renderRefresh() {
+    const button = $("refresh-button");
+    button.setAttribute("aria-busy", String(state.refreshing));
+    i18n.setText($("refresh-label"), state.refreshing ? "map.refreshing" : "map.refresh");
+    const updated = $("updated-at");
+    updated.classList.toggle("is-stale", state.stale);
+    if (state.stale) {
+      i18n.setText(updated, "error.refreshFailed");
+    } else if (state.lastUpdated) {
+      i18n.setText(updated, "map.updated", { time: i18n.time(state.lastUpdated) });
+    }
+  }
+
+  function chip(id, removable) {
+    const li = document.createElement("li");
+    if (removable) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "chip chip-removable";
+      button.dataset.remove = id;
+      button.dataset.i18nAriaLabel = "summary.remove";
+      button.dataset.i18nArgs = JSON.stringify({ id });
+      button.setAttribute("aria-label", t("summary.remove", { id }));
+      button.innerHTML = `<span class="identifier" dir="ltr"></span>${iconSvg("cross")}`;
+      button.firstChild.textContent = id;
+      li.append(button);
+    } else {
