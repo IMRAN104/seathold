@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="title.landing">SeatHold · One seat, one buyer</title>
+  <meta name="description" content="SeatHold: a seat reservation demo where only one buyer can hold a seat, even when both click at once.">
+  <script>
+    (() => {
+      let preference = null;
+
+      try {
+        preference = localStorage.getItem("ie.theme");
+      } catch {}
+
+      const systemDark = window.matchMedia(
+        "(prefers-color-scheme: dark)"
+      ).matches;
+
+      const theme =
+        preference === "dark" || preference === "light"
+          ? preference
+          : systemDark
+            ? "dark"
+            : "light";
+
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+  <script>
+    (() => {
+      try {
+        if (localStorage.getItem("ie.locale") === "bn") {
+          document.documentElement.lang = "bn";
+        }
+      } catch {}
+    })();
+  </script>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/noto-sans-bengali-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/brand.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body data-max-seats="{{MAX_SEATS}}" data-hold-seconds="{{HOLD_SECONDS}}">
+  <a class="skip-link" href="#main" data-i18n="nav.skip">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-lockup">
+        <a class="brand" href="https://github.com/IMRAN104" aria-label="Imran Emon portfolio" data-i18n-aria-label="brand.portfolioLabel">
+          <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+            <rect width="24" height="24" rx="5" fill="var(--logo-bg)"/>
+            <path fill="var(--logo-fg)" d="M4 5H9V7H7.5V17H9V19H4V17H5.5V7H4Z M11 5H20V7H13V11H19V13H13V17H20V19H11Z"/>
+          </svg>
+          <span class="brand-name" lang="en">Imran Emon</span>
+        </a>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <a class="product-name" href="/" lang="en">SeatHold</a>
+      </div>
+
+      <nav class="primary-nav" id="primary-nav" aria-label="Main navigation" data-i18n-aria-label="nav.label">
+        <a href="/#how-it-works" data-i18n="nav.how">How it works</a>
+        <a href="/#api" data-i18n="nav.api">API</a>
+        <a href="/events/demo/seats" data-i18n="nav.seatMap">Seat map</a>
+      </nav>
+
+      <div class="header-actions">
+        <label class="sr-only" for="language" data-i18n="lang.label">Language</label>
+        <select class="language-select" id="language" name="language">
+          <option value="en" lang="en">EN</option>
+          <option value="bn" lang="bn">বাংলা</option>
+        </select>
+
+        <button class="icon-button" type="button" id="theme-toggle" aria-label="Dark mode" aria-pressed="false" data-i18n-aria-label="theme.toggle">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 14.5A9 9 0 0 1 9.5 3.5 A9 9 0 1 0 20.5 14.5Z"/>
+          </svg>
+        </button>
+
+        <button class="icon-button menu-toggle" type="button" aria-label="Menu" aria-controls="primary-nav" aria-expanded="false" data-i18n-aria-label="nav.menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6H20M4 12H20M4 18H20"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container landing" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow" data-i18n="landing.eyebrow">Flash-sale reservations</p>
+        <h1 id="hero-title" class="hero-title" data-i18n="landing.title">One seat. Two buyers. Who gets it?</h1>
+        <p class="lead" data-i18n="landing.lead">Two people can see the same seat as available. SeatHold lets only one hold it, even when both click at once.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-large" href="/events/demo/seats">
+            <span data-i18n="landing.cta">Try the demo</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12H19M13 6L19 12L13 18"/></svg>
+          </a>
+          <a class="btn btn-ghost btn-large" href="#how-it-works" data-i18n="nav.how">How it works</a>
+        </div>
+        <p class="hint" data-i18n="landing.twoWindows">Open the demo in two windows and try holding the same seat.</p>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <div class="mini-map">
+          <div class="stage stage-mini" data-i18n="map.stage">Stage</div>
+          <div class="mini-rows">
+            <div class="mini-row"><span class="row-label">A</span><span class="seat seat-mini">1</span><span class="seat seat-mini">2</span><span class="seat seat-mini">3</span><span class="seat seat-mini">4</span><span class="seat seat-mini">5</span><span class="seat seat-mini">6</span></div>
+            <div class="mini-row"><span class="row-label">B</span><span class="seat seat-mini">1</span><span class="seat seat-mini">2</span><span class="seat seat-mini seat-demo"><span class="seat-num">3</span></span><span class="seat seat-mini">4</span><span class="seat seat-mini">5</span><span class="seat seat-mini">6</span></div>
+            <div class="mini-row"><span class="row-label">C</span><span class="seat seat-mini">1</span><span class="seat seat-mini">2</span><span class="seat seat-mini">3</span><span class="seat seat-mini">4</span><span class="seat seat-mini">5</span><span class="seat seat-mini">6</span></div>
+          </div>
+          <p class="mini-status">
+            <span class="identifier" dir="ltr">B-3</span> ·
+            <span class="demo-states">
+              <span class="demo-state demo-state-available" data-i18n="state.available">Available</span>
+              <span class="demo-state demo-state-held" data-i18n="state.held">Held</span>
+              <span class="demo-state demo-state-sold" data-i18n="state.sold">Sold</span>
+            </span>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how-it-works" aria-labelledby="how-title" tabindex="-1">
+      <h2 id="how-title" class="section-title" data-i18n="nav.how">How it works</h2>
+      <ol class="steps">
+        <li class="step">
+          <span class="step-number numeric" aria-hidden="true">01</span>
+          <h3 class="step-title" data-i18n="landing.step1.title">Choose seats</h3>
+          <p data-i18n="landing.step1.body">Select up to 10 seats. Other people can still choose them.</p>
+        </li>
+        <li class="step">
+          <span class="step-number numeric" aria-hidden="true">02</span>
+          <h3 class="step-title" data-i18n="hold.duration">Hold for 5 minutes</h3>
+          <p data-i18n="landing.step2.body">DynamoDB checks availability while saving the hold. Every selected seat must be available.</p>
+        </li>
+        <li class="step">
+          <span class="step-number numeric" aria-hidden="true">03</span>
+          <h3 class="step-title" data-i18n="landing.step3.title">Confirm or release</h3>
+          <p data-i18n="landing.step3.body">Confirm before time runs out, or let the seats become available again.</p>
+        </li>
+      </ol>
+      <p class="supporting" data-i18n="landing.idempotency">Retrying confirmation with the same idempotency key returns the same order.</p>
+    </section>
+
+    <section class="section api-section" id="api" aria-labelledby="api-title" tabindex="-1">
+      <div class="api-intro">
+        <h2 id="api-title" class="section-title" data-i18n="nav.apiQuickstart">API quickstart</h2>
+        <p data-i18n="landing.api.map">Get the demo seat map as JSON.</p>
+        <p data-i18n="landing.api.choose">Choose available seat IDs from the response.</p>
+      </div>
+      <div class="api-examples">
+        <div class="code-block">
+          <div class="code-header">
+            <h3 class="code-title" data-i18n="landing.api.create">Create a hold</h3>
+            <button class="btn btn-secondary copy-button" type="button" data-copy="code-hold" data-i18n="landing.copy">Copy command</button>
+          </div>
+          <pre dir="ltr" lang="en" tabindex="0"><code id="code-hold">BASE="<span data-origin>https://your-host</span>"
+
+curl -sS "$BASE/events/demo/seats" \
+  -H "Accept: application/json"
+
+curl -sS -X POST "$BASE/events/demo/holds" \
+  -H "Content-Type: application/json" \
+  -d '{"seats":["A-1","A-2"]}'</code></pre>
+        </div>
+        <details class="code-block">
+          <summary class="code-title" data-i18n="landing.api.confirm">Confirm a hold</summary>
+          <p data-i18n="landing.api.confirmHint">Use the returned hold ID. Keep the same key when retrying.</p>
+          <div class="code-header">
+            <span></span>
+            <button class="btn btn-secondary copy-button" type="button" data-copy="code-confirm" data-i18n="landing.copy">Copy command</button>
+          </div>
+          <pre dir="ltr" lang="en" tabindex="0"><code id="code-confirm">HOLD_ID="replace-with-returned-hold-id"
+KEY="$(uuidgen)"
+
+curl -sS -X POST "$BASE/holds/$HOLD_ID/confirm" \
+  -H "Idempotency-Key: $KEY"</code></pre>
+        </details>
+        <p class="sr-only" role="status" aria-live="polite" id="copy-status"></p>
+      </div>
+    </section>
+
+    <section class="section about" id="about" aria-labelledby="about-title" tabindex="-1">
+      <h2 id="about-title" class="section-title" data-i18n="about.title">About</h2>
+      <div class="reading">
+        <p data-i18n="about.body1">SeatHold is a seat reservation service built by Imran Emon to show how a flash sale can stay fair under load. A hold is one atomic conditional write, so two buyers can never hold the same seat.</p>
+        <p data-i18n="about.body2">The API runs on .NET 10 with an in-memory store or DynamoDB. This page and the seat map talk to the same public endpoints shown above.</p>
+        <p class="tech-line">.NET 10 · DynamoDB · <span data-i18n="about.conditional">Conditional writes</span></p>
+        <p><a href="https://github.com/IMRAN104/seathold" data-i18n="about.source">Read the source on GitHub</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-top">
+        <a class="footer-brand" href="https://github.com/IMRAN104">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect width="24" height="24" rx="5" fill="var(--logo-bg)"/>
+            <path fill="var(--logo-fg)" d="M4 5H9V7H7.5V17H9V19H4V17H5.5V7H4Z M11 5H20V7H13V11H19V13H13V17H20V19H11Z"/>
+          </svg>
+          <span class="footer-identity">
+            <strong lang="en">Imran Emon</strong>
+            <span data-i18n="footer.descriptor">Senior .NET Engineer</span>
+          </span>
+        </a>
+        <nav class="footer-links" aria-label="Footer" data-i18n-aria-label="footer.label">
+          <a href="https://github.com/IMRAN104" data-i18n="footer.portfolio">Portfolio</a>
+          <a href="https://github.com/IMRAN104/seathold">GitHub</a>
+          <a href="/#about" data-i18n="footer.about">About</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <small>&copy; <span data-year>2026</span> <span lang="en">Imran Emon</span></small>
+        <small lang="en">SeatHold</small>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/js/i18n.js"></script>
+  <script src="/js/theme.js"></script>
+  <script src="/js/site.js"></script>
+</body>
+</html>
