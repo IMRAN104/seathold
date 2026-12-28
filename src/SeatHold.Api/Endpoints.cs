@@ -142,8 +142,14 @@ public static class Endpoints
             var outcome => throw new UnreachableException($"Unexpected release outcome: {outcome}"),
         };
 
-    private static async Task<IResult> SeatMap(string eventId, ISeatStore store, CancellationToken ct)
+    private static async Task<IResult> SeatMap(string eventId, HttpContext http, ISeatStore store, CancellationToken ct)
     {
+        WebUi.AddVaryAccept(http.Response);
+        if (WebUi.PrefersHtml(http.Request, "application/json"))
+        {
+            // Unknown and malformed events still get the shell; the page shows the empty state.
+            return WebUi.Page(http, WebUi.SeatsPage);
+        }
         if (!SeatIds.IsValidEventId(eventId))
         {
             return BadEventId();

@@ -12,7 +12,10 @@ var app = builder.Build();
 app.Logger.LogInformation("Using the {Store} seat store, holds last {Seconds}s", settings.Store, settings.HoldSeconds);
 
 app.UseApiErrorHandler();
-app.MapGet("/", () => Results.Text("SeatHold is up. Try GET /events/{id}/seats\n"));
+// CSS, JS, fonts and the favicon from wwwroot; the HTML shells go through WebUi.
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = WebUi.SetCacheHeaders });
+// Browsers get HTML at / and /events/{id}/seats; other clients keep text and JSON.
+app.MapWebUi();
 app.MapSeatHold();
 
 app.Run();
