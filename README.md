@@ -2,7 +2,7 @@
 
 Flash-sale seat reservations on DynamoDB where the database condition is the lock: five minute holds, automatic release, and no seat sold twice.
 
-**Live demo:** [wake page](https://fcho4mcew4r6qzguudpxykah3e0orhjn.lambda-url.ap-southeast-2.on.aws/) then https://seathold.13-239-163-25.sslip.io/events/demo/seats
+**Live demo:** [wake page](https://fcho4mcew4r6qzguudpxykah3e0orhjn.lambda-url.ap-southeast-2.on.aws/) then https://seathold.demos.imranemon.xyz/events/demo/seats
 
 The demo server sleeps when idle to save cost, so press the wake button first and give it a minute. Event `demo` has 200 seats; hold and confirm over the API as documented below.
 
