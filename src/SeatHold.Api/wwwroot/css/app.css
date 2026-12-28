@@ -758,3 +758,222 @@ summary.code-title {
 
 .seat-list ul {
   display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+/* Summary panel */
+.summary {
+  gap: var(--space-3);
+}
+
+.panel {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.selection-count {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.summary-body {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips:empty {
+  display: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.chip-removable {
+  min-height: 44px;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chip-removable:hover:not([aria-disabled="true"]) {
+  background: var(--surface-subtle);
+}
+
+.chip-removable[aria-disabled="true"],
+.btn[aria-disabled="true"] {
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+.chip-removable svg {
+  width: 14px;
+  height: 14px;
+}
+
+.countdown-box {
+  display: grid;
+  justify-items: center;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+
+.countdown {
+  font-size: 1.75rem;
+  font-weight: var(--weight-heading);
+  line-height: 36px;
+  letter-spacing: -0.02em;
+}
+
+.countdown.is-warning {
+  color: var(--warning);
+}
+
+.countdown-box:has(.is-urgent) {
+  background: var(--warning-bg);
+  outline: 2px solid var(--warning);
+}
+
+#hold-note.is-urgent {
+  color: var(--warning);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.panel-actions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.receipt-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--success);
+}
+
+.receipt {
+  margin: 0;
+}
+
+.receipt dt {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.receipt dd {
+  margin: var(--space-1) 0 0;
+}
+
+/* Below the two-column layout the summary docks to the viewport bottom while the map scrolls. */
+@media (max-width: 68.74rem) {
+  html:has(.seats-page) {
+    scroll-padding-bottom: 12rem;
+  }
+
+  .summary {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 10;
+    padding: var(--space-4);
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    box-shadow: var(--shadow-md);
+  }
+
+  .summary-body:not([data-expanded="true"]) {
+    display: none;
+  }
+}
+
+@media (max-width: 68.74rem) and (max-height: 32rem) {
+  .summary {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+@media (min-width: 68.75rem) {
+  .booking {
+    grid-template-columns: minmax(0, 1fr) 344px;
+    gap: var(--space-8);
+  }
+
+  .map-panel {
+    padding: var(--space-6);
+  }
+
+  .summary {
+    position: sticky;
+    inset-block-start: var(--space-6);
+  }
+
+  .summary-toggle {
+    display: none;
+  }
+}
+
+@media (min-width: 48rem) and (max-width: 68.74rem) {
+  .booking {
+    gap: var(--space-6);
+  }
+
+  .map-panel {
+    padding: var(--space-5);
+  }
+}
+
+@media (forced-colors: active) {
+  .seat {
+    border-color: ButtonText;
+  }
+
+  .seat.is-selected {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  .seat.is-held {
+    border-style: dashed;
+    color: GrayText;
+  }
+
+  .seat.is-sold {
+    color: GrayText;
+  }
+
+  .seat.is-conflict {
+    outline-color: Mark;
+  }
+}
